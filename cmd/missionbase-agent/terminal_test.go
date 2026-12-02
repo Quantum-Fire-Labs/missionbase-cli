@@ -84,7 +84,7 @@ func TestTerminalRegisterWithoutHCTerminalExits4(t *testing.T) {
 	t.Setenv("HC_TERMINAL_ID", "")
 
 	_, err := runCapture(t, "terminal", "register")
-	if err == nil || !strings.Contains(err.Error(), "HC_TERMINAL_ID is not set") {
+	if err == nil || !strings.Contains(err.Error(), "nor HC_TERMINAL_ID is set") {
 		t.Fatalf("err = %v", err)
 	}
 	if code := exitCodeFor(err); code != exitHCUnavailable {

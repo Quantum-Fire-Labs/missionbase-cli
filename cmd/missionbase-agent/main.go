@@ -4115,7 +4115,7 @@ Commands:
                                       here, then the machine default; exit 5 when none). --status sets the
                                       starting status (backlog, todo, planning, in_progress, not_doing;
                                       default todo; never review or complete). --start then starts work on
-                                      it like task start (default terminal $HC_TERMINAL_ID), which moves
+                                      it like task start (default: this T3 thread), which moves
                                       Backlog or To Do to Planning (--status in_progress builds
                                       already-agreed work), and prints the task start --json response;
                                       exit 3 if it's running elsewhere, 4 if hc can't resolve the terminal
@@ -4168,7 +4168,7 @@ Commands:
 Agent work (text output by default; --json for scripts and the Herdr panel):
   task start <task-id> [--terminal [machine/]tN] [--force] [--json]
                                       Start work: assign yourself and record where it runs
-                                      (default terminal: $HC_TERMINAL_ID on this machine)
+                                      (default: this T3 thread, else $HC_TERMINAL_ID)
   task stop <task-id> [--reason done|manual|reopened|reassigned|terminal_gone|agent_exited] [--json]
                                       Stop your running work (default reason: manual); stays assigned
   task attention <task-id> "reason" [--json]

@@ -49,12 +49,11 @@ Change a status with `{{cli}} task status <id> <key>` (`backlog`, `todo`,
    `{{cli}} task create --title "..." --project <project-id> --body-file PATH`.
    Work that's already agreed can start building at once:
    `{{cli}} task create --title "..." --status in_progress --start`.
-2. **Start it:** `{{cli}} task start <id> --terminal $HC_TERMINAL_ID`. This
-   assigns you, records where the work runs (the owner's dashboard shows it
-   live) and moves Backlog or To Do to Planning. The terminal is where the
-   owner's messages on the task are typed (see Task chat), so keep it accurate.
-   When handing the task to another agent, use
-   `{{cli}} task start <id> --terminal <its hc address>` and give it the id.
+2. **Start it:** `{{cli}} task start <id>` from your T3 thread. This
+   assigns you, records where the work runs (this machine and your thread;
+   the owner's dashboard shows it live) and moves Backlog or To Do to Planning.
+   When handing the task to another agent, have it run `task start <id>` from
+   its own thread, and give it the id.
    Exit code 3 means it's running elsewhere: tell the user.
    `{{cli}} task start <id> --force` takes it over, only if they say so.
 3. **Plan it** with the owner (see Planning). Finish by writing the plan into

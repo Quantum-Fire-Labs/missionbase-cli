@@ -317,7 +317,7 @@ func TestTaskCreateStartWithoutATerminalCreatesNothing(t *testing.T) {
 	t.Setenv("HC_TERMINAL_ID", "")
 
 	_, err := runCapture(t, "task", "create", "--title", "New work", "--project", "5", "--start")
-	if err == nil || exitCodeFor(err) != exitHCUnavailable || !strings.Contains(err.Error(), "HC_TERMINAL_ID is not set") {
+	if err == nil || exitCodeFor(err) != exitHCUnavailable || !strings.Contains(err.Error(), "nor HC_TERMINAL_ID is set") {
 		t.Fatalf("err = %v (exit %d), want exit 4", err, exitCodeFor(err))
 	}
 

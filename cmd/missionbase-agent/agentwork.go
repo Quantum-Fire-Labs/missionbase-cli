@@ -156,14 +156,20 @@ func hcFindMachine(name string) (hcMachine, error) {
 	return hcMachine{}, fmt.Errorf("machine %q is not known to hc; known machines: %s", name, strings.Join(known, ", "))
 }
 
-// resolveWorkTerminal turns --terminal ([machine/]tN, or empty for
-// $HC_TERMINAL_ID) into the core id, machine name and terminal to send.
+// resolveWorkTerminal turns --terminal ([machine/]tN) into the core id,
+// machine name and terminal to send. Without --terminal it's the T3 Code
+// thread this runs in ($T3CODE_THREAD_ID), else $HC_TERMINAL_ID.
 func resolveWorkTerminal(spec string) (hcMachine, string, error) {
 	machineName, terminal := "", strings.TrimSpace(spec)
 	if terminal == "" {
+		// A T3 thread wins over $HC_TERMINAL_ID, which T3 inherits when it was
+		// started from an hc terminal and which then names someone else's.
+		if thread := strings.TrimSpace(os.Getenv("T3CODE_THREAD_ID")); thread != "" {
+			return t3ThreadWork(thread)
+		}
 		terminal = strings.TrimSpace(os.Getenv("HC_TERMINAL_ID"))
 		if terminal == "" {
-			return hcMachine{}, "", withExitCode(exitHCUnavailable, fmt.Errorf("HC_TERMINAL_ID is not set; run this inside an hc terminal or pass --terminal [machine/]tN"))
+			return hcMachine{}, "", withExitCode(exitHCUnavailable, fmt.Errorf("neither T3CODE_THREAD_ID nor HC_TERMINAL_ID is set; run this in a T3 Code thread or pass --terminal [machine/]tN"))
 		}
 	} else if i := strings.LastIndex(terminal, "/"); i >= 0 {
 		machineName, terminal = strings.TrimSpace(terminal[:i]), strings.TrimSpace(terminal[i+1:])
@@ -190,6 +196,20 @@ func resolveWorkTerminal(spec string) (hcMachine, string, error) {
 		return hcMachine{}, "", withExitCode(exitHCUnavailable, err)
 	}
 	return machine, terminal, nil
+}
+
+// t3ThreadWork is where work runs in a T3 Code thread: this machine, named by
+// its host name, and the thread id in place of a terminal. No hc is needed.
+func t3ThreadWork(thread string) (hcMachine, string, error) {
+	if len(thread) > 100 {
+		return hcMachine{}, "", fmt.Errorf("T3CODE_THREAD_ID is longer than 100 characters")
+	}
+	host, err := os.Hostname()
+	if err != nil || strings.TrimSpace(host) == "" {
+		return hcMachine{}, "", fmt.Errorf("could not read this machine's host name: %v", err)
+	}
+	host = strings.TrimSpace(host)
+	return hcMachine{ID: host, Name: host}, thread, nil
 }
 
 // ---- project resolution --------------------------------------------------------
@@ -478,8 +498,8 @@ func (t workTask) session() bool {
 }
 
 // sessionNote tells the agent how to plan a session-mode task.
-const sessionNote = "Session mode: plan it one-on-one with the owner in this terminal's Herdr tab. Don't ask Questions. " +
-	"Post a short opening on the task (your understanding, the main open decisions, your recommendation), then wait for the owner here."
+const sessionNote = "Session mode: plan it one-on-one with the owner in your T3 thread. Don't ask Questions. " +
+	"Post a short opening on the task (your understanding, the main open decisions, your recommendation), then wait for the owner in the thread."
 
 func (r workRunning) chip() string {
 	who := r.Agent.Slug
@@ -1324,8 +1344,7 @@ func taskNext(args []string) error {
 	fmt.Printf("#%d %q (%s)\n", next.task.ID, next.task.Title, state)
 	fmt.Printf("Start it with: missionbase-agent task start %d\n", next.task.ID)
 	if next.task.session() {
-		fmt.Println("Session mode: the owner plans it with you one-on-one, so run it in a Herdr tab in the project's space " +
-			"(herdr-app do terminal.keep --place tab), not a background terminal.")
+		fmt.Println("Session mode: the owner plans it with you one-on-one in your T3 thread.")
 	}
 	return nil
 }
