@@ -116,6 +116,58 @@ func TestTaskStartUsesHCTerminalOnLocalCore(t *testing.T) {
 	}
 }
 
+func TestTaskStartInAT3ThreadUsesTheThreadWithoutHC(t *testing.T) {
+	calls := stubHC(t, map[string]string{})
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"POST /api/v1/tasks/42/work": fixed(200, `{"task":`+testWorkTaskJSON+`,"stopped":[]}`),
+	})
+	setAgentEnv(t, server.URL)
+	// T3 inherits HC_TERMINAL_ID when started from an hc terminal; the thread wins.
+	t.Setenv("HC_TERMINAL_ID", "t6b")
+	t.Setenv("T3CODE_THREAD_ID", "import:claudeAgent:0ffb8f1f-e6be-46ba-9ce9-2492281766e7")
+	host, _ := os.Hostname()
+
+	out, err := runCapture(t, "task", "start", "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"machine_id": host, "machine_name": host, "terminal": "import:claudeAgent:0ffb8f1f-e6be-46ba-9ce9-2492281766e7"}
+	if got := (*requests)[0].payload; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("payload = %#v, want %#v", got, want)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("hc calls = %v, want none", *calls)
+	}
+	if !strings.Contains(out, `Started #42 "Ship it" (In Progress) on `+host+" import:claudeAgent:") {
+		t.Fatalf("output = %q", out)
+	}
+
+	// An explicit --terminal still goes through hc.
+	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON})
+	if _, err := runCapture(t, "task", "start", "42", "--terminal", "t9"); err != nil {
+		t.Fatal(err)
+	}
+	if got := (*requests)[1].payload["terminal"]; got != "t9" {
+		t.Fatalf("terminal with --terminal = %v, want t9", got)
+	}
+}
+
+func TestT3ThreadTerminalFitsTheServerLimit(t *testing.T) {
+	short := "import:claudeAgent:0ffb8f1f-e6be-46ba-9ce9-2492281766e7"
+	if got := t3ThreadTerminal(short); got != short {
+		t.Fatalf("short id changed: %q", got)
+	}
+	long := "thread:delegated-task:command%3Amcp%3Ac07e7117-1111-4222-8333-944455556666%3Adelegate-task%3A1c27e277-aaaa-4bbb-8ccc-dddd"
+	other := long[:len(long)-1] + "e"
+	got := t3ThreadTerminal(long)
+	if len(got) != maxTerminalLength || !strings.HasPrefix(got, long[:80]) {
+		t.Fatalf("long id = %q (%d chars)", got, len(got))
+	}
+	if t3ThreadTerminal(long) != got || t3ThreadTerminal(other) == got {
+		t.Fatalf("long ids must map to stable, distinct values")
+	}
+}
+
 func TestTaskStartRemoteMachineTerminalWithForce(t *testing.T) {
 	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON, "machine ls --json": testMachineLsJSON})
 	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
@@ -237,7 +289,7 @@ func TestTaskStartTerminalResolutionErrors(t *testing.T) {
 		want string
 		code int
 	}{
-		{[]string{"task", "start", "42"}, "HC_TERMINAL_ID is not set", exitHCUnavailable},
+		{[]string{"task", "start", "42"}, "neither T3CODE_THREAD_ID nor HC_TERMINAL_ID is set", exitHCUnavailable},
 		{[]string{"task", "start", "42", "--terminal", "nowhere/t1"}, "known machines: omarchy-m1, omarchy-intel", exitHCUnavailable},
 		{[]string{"task", "start", "42", "--terminal", "/t1"}, "machine name is empty", 1},
 		{[]string{"task", "start", "42", "--terminal", "m1/"}, "is not a terminal address", 1},
@@ -883,7 +935,7 @@ func TestTaskNextAndStartTellTheAgentAboutSessionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`#7 "Plan the inbox" (Planning · session with me)`, "herdr-app do terminal.keep --place tab"} {
+	for _, want := range []string{`#7 "Plan the inbox" (Planning · session with me)`, "one-on-one in your T3 thread"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("next output missing %q:\n%s", want, out)
 		}
@@ -892,7 +944,7 @@ func TestTaskNextAndStartTellTheAgentAboutSessionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`Started #7 "Plan the inbox" (Planning · session with me)`, "Don't ask Questions", "wait for the owner here"} {
+	for _, want := range []string{`Started #7 "Plan the inbox" (Planning · session with me)`, "Don't ask Questions", "wait for the owner in the thread"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("start output missing %q:\n%s", want, out)
 		}
