@@ -152,6 +152,22 @@ func TestTaskStartInAT3ThreadUsesTheThreadWithoutHC(t *testing.T) {
 	}
 }
 
+func TestT3ThreadTerminalFitsTheServerLimit(t *testing.T) {
+	short := "import:claudeAgent:0ffb8f1f-e6be-46ba-9ce9-2492281766e7"
+	if got := t3ThreadTerminal(short); got != short {
+		t.Fatalf("short id changed: %q", got)
+	}
+	long := "thread:delegated-task:command%3Amcp%3Ac07e7117-1111-4222-8333-944455556666%3Adelegate-task%3A1c27e277-aaaa-4bbb-8ccc-dddd"
+	other := long[:len(long)-1] + "e"
+	got := t3ThreadTerminal(long)
+	if len(got) != maxTerminalLength || !strings.HasPrefix(got, long[:80]) {
+		t.Fatalf("long id = %q (%d chars)", got, len(got))
+	}
+	if t3ThreadTerminal(long) != got || t3ThreadTerminal(other) == got {
+		t.Fatalf("long ids must map to stable, distinct values")
+	}
+}
+
 func TestTaskStartRemoteMachineTerminalWithForce(t *testing.T) {
 	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON, "machine ls --json": testMachineLsJSON})
 	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){

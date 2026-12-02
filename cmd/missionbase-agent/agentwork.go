@@ -6,6 +6,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -198,18 +200,31 @@ func resolveWorkTerminal(spec string) (hcMachine, string, error) {
 	return machine, terminal, nil
 }
 
+// maxTerminalLength is the server's limit on the terminal it records.
+const maxTerminalLength = 100
+
 // t3ThreadWork is where work runs in a T3 Code thread: this machine, named by
 // its host name, and the thread id in place of a terminal. No hc is needed.
 func t3ThreadWork(thread string) (hcMachine, string, error) {
-	if len(thread) > 100 {
-		return hcMachine{}, "", fmt.Errorf("T3CODE_THREAD_ID is longer than 100 characters")
-	}
+	thread = t3ThreadTerminal(thread)
 	host, err := os.Hostname()
 	if err != nil || strings.TrimSpace(host) == "" {
 		return hcMachine{}, "", fmt.Errorf("could not read this machine's host name: %v", err)
 	}
 	host = strings.TrimSpace(host)
 	return hcMachine{ID: host, Name: host}, thread, nil
+}
+
+// t3ThreadTerminal fits a thread id into the server's terminal limit. Delegated
+// threads have ids of about 110 characters, so a longer id keeps its start and
+// ends with a hash of the whole id: the same thread always gets the same value.
+func t3ThreadTerminal(thread string) string {
+	if len(thread) <= maxTerminalLength {
+		return thread
+	}
+	sum := sha256.Sum256([]byte(thread))
+	suffix := "~" + hex.EncodeToString(sum[:])[:16]
+	return thread[:maxTerminalLength-len(suffix)] + suffix
 }
 
 // ---- project resolution --------------------------------------------------------
