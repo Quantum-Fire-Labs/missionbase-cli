@@ -912,6 +912,71 @@ func TestTaskCommandsRefuseNeedsAttentionBeforeSending(t *testing.T) {
 	}
 }
 
+func TestTaskCommandsRefuseCompleteBeforeSending(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+	}))
+	defer server.Close()
+	setUserEnv(t, server.URL)
+
+	for _, args := range [][]string{
+		{"task", "status", "123", "complete"},
+		{"task", "create", "--title", "Born done", "--status", "complete"},
+		{"task", "update", "123", "--status", "complete"},
+	} {
+		if err := run(args); err == nil || err.Error() != "complete is no longer a status: use done" {
+			t.Fatalf("%v: err = %v", args, err)
+		}
+	}
+}
+
+func TestTaskStatusDonePatchesCompleteEndpointAndOthersPatchTheTask(t *testing.T) {
+	var requests []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/users/me" {
+			_, _ = w.Write([]byte(`{"user":{"id":44}}`))
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		requests = append(requests, r.Method+" "+r.URL.Path+" "+string(body))
+		_, _ = w.Write([]byte(`{"task":{"id":123}}`))
+	}))
+	defer server.Close()
+	setUserEnv(t, server.URL)
+
+	if err := run([]string{"task", "status", "123", "done"}); err != nil {
+		t.Fatalf("task status done: %v", err)
+	}
+	if err := run([]string{"task", "status", "123", "ready_to_deploy"}); err != nil {
+		t.Fatalf("task status ready_to_deploy: %v", err)
+	}
+	want := []string{
+		`PATCH /api/v1/tasks/123/complete {"acting_as_user_id":44}`,
+		`PATCH /api/v1/tasks/123 {"status":"ready_to_deploy"}`,
+	}
+	if len(requests) != len(want) {
+		t.Fatalf("requests = %q, want %q", requests, want)
+	}
+	for i := range want {
+		if strings.TrimSpace(requests[i]) != want[i] {
+			t.Fatalf("request %d = %q, want %q", i, requests[i], want[i])
+		}
+	}
+}
+
+func TestTaskStatusHelpListsKeysAndTheFlow(t *testing.T) {
+	out := captureStdout(t, func() {
+		if err := run([]string{"task", "status", "--help"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, want := range []string{"backlog, todo, planning, in_progress, review, ready_to_deploy, deployed, done, not_doing", "project flow decides", "missionbase projects task-statuses <project-id>"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("task status --help missing %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestTaskUpdateProjectSendsOnlyProjectID(t *testing.T) {
 	var payloads []map[string]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -12,7 +12,7 @@ command and flag.
 
 - Do what they asked, as they would. Anything you post reads as written by
   them, so keep their voice and don't announce yourself.
-- Mark a task complete only when they say so (`missionbase task complete <id>`).
+- Mark a task done only when they say so (`missionbase task status <id> done`).
 - Before replacing anything (a note, a document, a task's description), read
   it first. Prefer the commands that add (`append`, `message`) over the ones
   that replace.
@@ -47,7 +47,11 @@ missionbase task participants add <id> --user @handle
 ```
 
 - Status keys: `backlog`, `todo`, `planning`, `in_progress`, `review`,
-  `complete`, `not_doing`. To Do is the queue agents plan from;
+  `ready_to_deploy`, `deployed`, `done`, `not_doing`. The project's flow
+  decides which a task can take: simple (the default) uses `backlog`, `todo`,
+  `planning`, `in_progress`, `done`, `not_doing`; software uses all of them
+  (`missionbase projects task-statuses <project-id>` lists them). `complete` is
+  no longer a status: use `done`. To Do is the queue agents plan from;
   `missionbase task status <id> todo --session` has it planned one-on-one with
   the person in a Herdr tab instead of through Questions.
 - `missionbase task create --title "..." --deadline YYYY-MM-DD --status todo --attach PATH`

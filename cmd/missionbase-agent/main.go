@@ -1557,17 +1557,21 @@ func projectCreate(args []string) error {
 	return apiPostJSON("/api/v1/projects", payload)
 }
 
-const projectsUpdateUsage = "usage: missionbase-agent projects update <project-id> [--name NAME] [--description-file PATH] [--kind project|ongoing] [--status STATUS] [--json]"
+const projectsUpdateUsage = `usage: missionbase-agent projects update <project-id> [--name NAME] [--description-file PATH] [--kind project|ongoing] [--status STATUS] [--flow simple|software] [--json]
+  --flow sets which task statuses the project uses: simple (the default: backlog, todo, planning,
+  in_progress, done, not_doing) or software (adds review, ready_to_deploy and deployed). Switching to
+  simple moves its review, ready_to_deploy and deployed tasks to in_progress.`
 
-// projectUpdate changes a project's name, description, kind or status. Only the
-// flags given are sent, so the rest of the project stays as it is.
+// projectUpdate changes a project's name, description, kind, status or flow
+// (#709). Only the flags given are sent, so the rest of the project stays as
+// it is.
 func projectUpdate(args []string) error {
 	projectID := ""
 	payload := map[string]string{}
 
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
-		case "--name", "--kind", "--status":
+		case "--name", "--kind", "--status", "--flow":
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
 				return fmt.Errorf("%s requires a value", args[i])
 			}
@@ -1605,8 +1609,11 @@ func projectUpdate(args []string) error {
 	if kind, ok := payload["kind"]; ok && kind != "project" && kind != "ongoing" {
 		return fmt.Errorf("--kind must be project or ongoing, not %q", kind)
 	}
+	if flow, ok := payload["flow"]; ok && !statuses.ValidFlow(flow) {
+		return fmt.Errorf("--flow must be %s, not %q", strings.Join(statuses.Flows, " or "), flow)
+	}
 	if len(payload) == 0 {
-		return fmt.Errorf("nothing to update; pass --name, --description-file, --kind or --status\n%s", projectsUpdateUsage)
+		return fmt.Errorf("nothing to update; pass --name, --description-file, --kind, --status or --flow\n%s", projectsUpdateUsage)
 	}
 
 	return apiPatchJSON("/api/v1/projects/"+url.PathEscape(projectID), payload)
@@ -2543,7 +2550,7 @@ func task(args []string) error {
 	case "review":
 		return taskReview(args[1:])
 	case "complete":
-		return statuses.RefuseAgentSet(statuses.Complete)
+		return fmt.Errorf("task complete is gone: %w (`missionbase-agent task status <task-id> done`)", statuses.ErrComplete)
 	case "start":
 		return taskStart(args[1:])
 	case "stop":
@@ -2895,12 +2902,20 @@ func taskMessage(args []string) error {
 	return apiPost("/api/v1/tasks/"+url.PathEscape(taskID)+"/comments", body)
 }
 
+const taskStatusUsage = `usage: missionbase-agent task status <task-id> <status> [--session | --questions]
+  status is a key: backlog, todo, planning, in_progress, review, ready_to_deploy, deployed, done, not_doing.
+  The task's project flow decides which are allowed (simple: backlog, todo, planning, in_progress, done,
+  not_doing; software: all of them); ` + "`missionbase-agent projects task-statuses <project-id>`" + ` lists them.`
+
+// taskStatus sets a task's status by key. Agents may set any status in the
+// project's flow (#709); the server checks it against the flow.
 func taskStatus(args []string) error {
-	taskID, payload, err := statuses.StatusArgs(args, "usage: missionbase-agent task status <task-id> <status> [--session | --questions]")
-	if err != nil {
-		return err
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Println(taskStatusUsage)
+		return nil
 	}
-	if err := statuses.RefuseAgentSet(payload["status"]); err != nil {
+	taskID, payload, err := statuses.StatusArgs(args, taskStatusUsage)
+	if err != nil {
 		return err
 	}
 
@@ -2934,6 +2949,9 @@ func taskMove(args []string) error {
 }
 
 const taskReviewUsage = `usage: missionbase-agent task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH)
+  Moves the task to Review with the completion message (its first line is the result) and what to check.
+  Your run stays open. When the owner approves, the task goes to Ready to Deploy: merge it into master
+  and deploy it, then set it to deployed once it's live (task status <task-id> deployed).
   --item is repeatable (1 to 10): one line each on what the owner should check.
   --items-file is a JSON array of 1 to 10 items, for items that need detail (Markdown: a link, steps):
     [{"line": "Home's Review rows show progress", "detail": "Reload [Home](https://dash.missionbase.app)"}]`
@@ -2948,12 +2966,16 @@ type reviewItem struct {
 const maxReviewItems = 10
 const maxReviewLine = 280
 
-// taskReview finishes a task into Review (#349): it posts the completion
-// message (the body file, Markdown; its first line is the result) with the
-// items the owner should check (#544), moves the task to Review and stops this
-// agent's running work. The owner checks each item; the last one looking good
-// marks the task complete.
+// taskReview moves a task to Review (#349) with what to check: it posts the
+// completion message (the body file, Markdown; its first line is the result)
+// with the items the owner should check (#544). The agent's run stays open
+// (#709): when the owner approves, the task goes to Ready to Deploy (merge it
+// into master and deploy it), and once it's live the agent sets deployed.
 func taskReview(args []string) error {
+	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Println(taskReviewUsage)
+		return nil
+	}
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return fmt.Errorf("%s", taskReviewUsage)
 	}
@@ -3161,9 +3183,6 @@ func taskCreate(args []string) error {
 			if err := statuses.RefuseSet(status); err != nil {
 				return err
 			}
-			if err := statuses.RefuseAgentSet(status); err != nil {
-				return err
-			}
 			payload["status"] = status // the server validates the key
 			i++
 		case "--assign-agent":
@@ -3249,7 +3268,7 @@ func taskCreate(args []string) error {
 	var machine hcMachine
 	var terminal string
 	if start {
-		if status := payload["status"]; status == "complete" || status == "not_doing" {
+		if status := payload["status"]; status == "done" || status == "not_doing" {
 			return fmt.Errorf("--start can't start a %s task; leave --status off or use todo, planning or in_progress", status)
 		}
 		if machine, terminal, err = resolveWorkTerminal(terminalSpec); err != nil {
@@ -4113,8 +4132,8 @@ Commands:
                                       Create a task and print the created task JSON. The project resolves
                                       like tasks ls (--project, then .missionbase/project.json from --cwd or
                                       here, then the machine default; exit 5 when none). --status sets the
-                                      starting status (backlog, todo, planning, in_progress, not_doing;
-                                      default todo; never review or complete). --start then starts work on
+                                      starting status (default todo; any key in the project's flow, see
+                                      task status). --start then starts work on
                                       it like task start (default: this T3 thread), which moves
                                       Backlog or To Do to Planning (--status in_progress builds
                                       already-agreed work), and prints the task start --json response;
@@ -4141,20 +4160,22 @@ Commands:
   task message <task-id> --body-file PATH
       [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]
                                       Post a Markdown-capable message to a task discussion
-  task status <task-id> <status>      Set status by key: backlog, todo, planning, in_progress, not_doing
-                                      (review and complete are refused: use task review)
+  task status <task-id> <status>      Set status by key: backlog, todo, planning, in_progress, review,
+                                      ready_to_deploy, deployed, done, not_doing. The project's flow decides
+                                      which are allowed (simple: backlog, todo, planning, in_progress, done,
+                                      not_doing; software: all); projects task-statuses <project-id> lists them.
                                       todo --session: to be planned one-on-one with the owner in a Herdr tab
                                       (no Questions); --questions: through Questions (the default). Also planning
   task move <task-id> --project PROJECT_ID
                                       Move a task to another accessible project
   task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH)
-                                      Finish a verified, shipped task into Review: posts the completion
+                                      Move a verified task to Review with what to check: posts the completion
                                       message (first line: the result) with the 1-10 items the owner should
-                                      check, moves it to Review and stops your running work. --item is one
-                                      line each; --items-file is JSON [{"line", "detail"}] for items with
-                                      detail. The owner checks each one: anything that needs work comes back
-                                      as a task message, and the last one looking good marks it complete.
-                                      Agents can't (task complete is refused)
+                                      check. Your run stays open. --item is one line each; --items-file is
+                                      JSON [{"line", "detail"}] for items with detail. The owner checks each
+                                      one: anything that needs work comes back as a task message (In
+                                      Progress); when the owner approves, the task goes to Ready to Deploy:
+                                      merge it into master and deploy it, then set it to deployed once live
   task messages <task-id> [--limit N] Show task discussion messages
   task comments <task-id> [--limit N] Legacy alias for task messages
   task participants list <task-id>    List task participants
@@ -4253,9 +4274,11 @@ Agent work (text output by default; --json for scripts and the Herdr panel):
   projects create --name NAME [--description-file PATH] [--kind KIND] [--status STATUS]
                                       Create a project
   projects update <project-id> [--name NAME] [--description-file PATH]
-      [--kind project|ongoing] [--status STATUS] [--json]
-                                      Rename a project, replace its description, or change its kind
-                                      or status (alias: projects edit); only the flags given change
+      [--kind project|ongoing] [--status STATUS] [--flow simple|software] [--json]
+                                      Rename a project, replace its description, or change its kind,
+                                      status or flow (alias: projects edit); only the flags given change.
+                                      --flow simple (the default) or software (adds review,
+                                      ready_to_deploy, deployed) sets the task statuses it uses
   projects tasks <project-id>         Show open-category tasks in an accessible project by default
       [--status STATUS[,STATUS]] [--status-category open|done|canceled]
       [--page N] [--per-page N]
@@ -4302,7 +4325,8 @@ Agent work (text output by default; --json for scripts and the Herdr panel):
   sidebar unpin --user ID|@mention --type project_file --id ID
                                       Unpin a supported page from a user's sidebar
   projects task-statuses <project-id>
-                                      List the fixed task statuses (key, name, category, color, position) as JSON
+                                      List the task statuses the project's flow uses (key, name, category,
+                                      color, position) as JSON
                                       Fields: id, key, name, category, position, color,
                                       default_open, primary_done, primary_canceled, archived
   projects statuses <project-id>      Alias for projects task-statuses

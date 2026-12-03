@@ -452,6 +452,8 @@ type workRunning struct {
 type taskProject struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	// Flow: "simple" or "software", the statuses the project uses (#709).
+	Flow string `json:"flow"`
 }
 
 type workTask struct {
@@ -1079,14 +1081,21 @@ func tasksLs(args []string) error {
 	if jsonOut {
 		return printJSON(map[string]any{"project": project, "tasks": rawMessages(tasks), "cursor": cursorValue})
 	}
-	name := project.Name
-	if name == "" && len(tasks) > 0 && tasks[0].task.project() != nil {
-		name = tasks[0].task.project().Name
+	name, flow := project.Name, ""
+	if len(tasks) > 0 && tasks[0].task.project() != nil {
+		if name == "" {
+			name = tasks[0].task.project().Name
+		}
+		flow = tasks[0].task.project().Flow
 	}
 	if name == "" {
 		name = "Project " + project.ID
 	}
-	fmt.Printf("%s (%d tasks, %s)\n", name, len(tasks), projectSourceLabel(project))
+	details := fmt.Sprintf("%d tasks", len(tasks))
+	if flow != "" {
+		details += ", " + flow + " flow"
+	}
+	fmt.Printf("%s (%s, %s)\n", name, details, projectSourceLabel(project))
 	printTaskTable(tasks, false)
 	return nil
 }
@@ -1549,7 +1558,11 @@ func projectLink(args []string) error {
 	if jsonOut {
 		return printJSON(map[string]any{"project": resolvedProject{ID: strconv.FormatInt(project.ID, 10), Name: project.Name, Source: "project_file", Path: path}})
 	}
-	fmt.Printf("Linked %s to project %d %s\n", path, project.ID, project.Name)
+	flow := ""
+	if project.Flow != "" {
+		flow = " (" + project.Flow + " flow)"
+	}
+	fmt.Printf("Linked %s to project %d %s%s\n", path, project.ID, project.Name, flow)
 	return nil
 }
 
@@ -1626,6 +1639,7 @@ func projectUnlink(args []string) error {
 type projectPayload struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
+	Flow string `json:"flow"`
 }
 
 // fetchProject reads a project the agent can access (GET /api/v1/projects/:id).
