@@ -1,69 +1,100 @@
-// Package statuses holds Missionbase's fixed task status keys. Every project
-// has the same seven statuses; there are no per-project status ids.
+// Package statuses holds Missionbase's fixed task status keys and the flows
+// that use them (#709). There is one list of nine keys; each project picks a
+// flow, which decides the statuses its tasks may take. There are no
+// per-project status ids.
 //
 // The order is the flow: backlog (not for now: not planned yet, or work that
-// shouldn't go ahead at the moment), todo (the queue of work to
-// plan: task next hands these out and task start moves them to planning),
-// planning (being planned with its owner, not built: the agent asks questions
-// and writes the plan into the task) and in_progress (being built, once the
-// owner approves the plan), then review (finished, verified and shipped:
-// waiting for the owner to look and mark it complete; #349). Agents finish
-// into review with `task review` and never mark a task complete; the owner
-// does. task next never hands out a planning or review task.
+// shouldn't go ahead at the moment), todo (the queue of work to plan: task
+// next hands these out and task start moves them to planning), planning
+// (being planned with its owner, not built: the agent asks questions and
+// writes the plan into the task) and in_progress (being built, once the owner
+// approves the plan). Software projects then add review (finished and
+// verified, waiting for the owner to look at what `task review` listed),
+// ready_to_deploy (the owner moved it here, or told the agent to: merge it
+// into master and deploy it) and deployed (live). done closes the task;
+// not_doing drops it.
+//
+// Flows, set per project with `projects update <id> --flow simple|software`:
+//   - simple (the default, and for tasks with no project): backlog, todo,
+//     planning, in_progress, done, not_doing
+//   - software: all nine keys
+//
+// Agents may set any status in the project's flow; the server checks the key
+// against the flow and refuses one the project doesn't use. `task review`
+// moves a task to review with its completion message and check items and
+// keeps the agent's run open. Check items never change a task's status: they
+// only show the owner what to look at, and the owner's notes come back as
+// task messages while the task stays in review. Only the owner moving the
+// task to ready_to_deploy (or telling the agent to) starts a deploy; the
+// agent then merges and deploys it and sets deployed.
+//
 // A todo or planning task has a planning mode: questions (the default) or
 // session (planned one-on-one with the owner in a Herdr tab; see
 // PlanningSession). The owner sets session in todo; task start keeps it.
 //
 // "Needs you" is not a status: a task needs its owner while it has open
 // questions or a live permission prompt (needs_you in task payloads).
-// needs_attention was a status until 2026-11 and is refused here.
+// needs_attention was a status until 2026-11, and complete was the closing
+// status until 2026-12 (now done); both are refused here.
 package statuses
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 )
 
-// Keys are the task status keys, in display order.
-var Keys = []string{"backlog", "todo", "planning", "in_progress", "review", "complete", "not_doing"}
+// Keys are the task status keys, in display order. A project's flow uses all
+// of them (software) or a subset (simple: see SimpleKeys).
+var Keys = []string{"backlog", "todo", "planning", "in_progress", "review", "ready_to_deploy", "deployed", "done", "not_doing"}
 
-// NeedsAttention is the removed status key.
-const NeedsAttention = "needs_attention"
+// SimpleKeys are the statuses of the simple flow, the default.
+var SimpleKeys = []string{"backlog", "todo", "planning", "in_progress", "done", "not_doing"}
 
-// RefuseSet rejects setting a removed status, pointing to task ask instead.
-// Other keys are passed through for the server to validate.
-func RefuseSet(status string) error {
-	if strings.TrimSpace(status) != NeedsAttention {
-		return nil
+// Flows are the project flows `projects update --flow` accepts.
+var Flows = []string{"simple", "software"}
+
+// ValidFlow reports whether flow is a project flow key.
+func ValidFlow(flow string) bool {
+	for _, key := range Flows {
+		if flow == key {
+			return true
+		}
 	}
-	return fmt.Errorf("needs_attention is no longer a status: ask the task's owner with `missionbase-agent task ask <task-id> \"question\"`; the task needs you (needs_you) while questions are open, and its status stays as it is")
+	return false
 }
 
-// Review and Complete, for agents (#349).
+// Removed status keys.
 const (
-	Review   = "review"
-	Complete = "complete"
+	NeedsAttention = "needs_attention"
+	Complete       = "complete"
 )
 
-// RefuseAgentSet rejects the statuses an agent can't set directly: complete
-// (only the owner marks a task complete) and review (agents finish into it
-// with `task review`, which carries the completion message and what to check).
-func RefuseAgentSet(status string) error {
+// RefuseSet rejects setting a removed status: needs_attention (pointing to
+// task ask) and complete (now done). Other keys are passed through for the
+// server to validate against the project's flow.
+func RefuseSet(status string) error {
 	switch strings.TrimSpace(status) {
+	case NeedsAttention:
+		return fmt.Errorf("needs_attention is no longer a status: ask the task's owner with `missionbase-agent task ask <task-id> \"question\"`; the task needs you (needs_you) while questions are open, and its status stays as it is")
 	case Complete:
-		return fmt.Errorf("agents don't mark tasks complete: finish into review with `missionbase-agent task review <task-id> --item LINE --body-file PATH`, and the owner marks it complete")
-	case Review:
-		return fmt.Errorf("send a task for review with `missionbase-agent task review <task-id> --item LINE --body-file PATH`: it posts the completion message and what to check")
+		return ErrComplete
 	}
 	return nil
 }
 
+// ErrComplete is the refusal for the removed complete status.
+var ErrComplete = errors.New("complete is no longer a status: use done")
+
 // RefuseFilter rejects filtering by a removed status in a comma-separated list,
-// pointing to the given needs-you flag instead.
+// pointing to the given needs-you flag (needs_attention) or done (complete).
 func RefuseFilter(statusList, needsYouFlag string) error {
 	for _, key := range strings.Split(statusList, ",") {
-		if strings.TrimSpace(key) == NeedsAttention {
+		switch strings.TrimSpace(key) {
+		case NeedsAttention:
 			return fmt.Errorf("needs_attention is no longer a status: use %s to list tasks waiting on their owner (open questions or a permission prompt)", needsYouFlag)
+		case Complete:
+			return ErrComplete
 		}
 	}
 	return nil

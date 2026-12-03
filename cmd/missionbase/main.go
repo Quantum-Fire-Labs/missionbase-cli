@@ -1490,12 +1490,24 @@ func validateStartOn(value string) error {
 	return nil
 }
 
+const taskStatusUsage = `usage: missionbase task status <task-id> <status> [--session | --questions]
+  status is a key: backlog, todo, planning, in_progress, review, ready_to_deploy, deployed, done, not_doing.
+  The task's project flow decides which are allowed (simple: backlog, todo, planning, in_progress, done,
+  not_doing; software: all of them); ` + "`missionbase projects task-statuses <project-id>`" + ` lists them.`
+
+// taskStatus sets a task's status by key; the server checks it against the
+// project's flow (#709). done goes through the complete endpoint, which
+// records you as the one who completed it.
 func taskStatus(args []string) error {
-	taskID, payload, err := statuses.StatusArgs(args, "usage: missionbase task status <task-id> <status> [--session | --questions]")
+	if len(args) == 1 && isHelp(args[0]) {
+		fmt.Println(taskStatusUsage)
+		return nil
+	}
+	taskID, payload, err := statuses.StatusArgs(args, taskStatusUsage)
 	if err != nil {
 		return err
 	}
-	if payload["status"] == "complete" && payload["planning_mode"] == "" {
+	if payload["status"] == "done" && payload["planning_mode"] == "" {
 		return taskComplete([]string{taskID})
 	}
 	return apiPatchJSON("/api/v1/tasks/"+url.PathEscape(taskID), payload)
@@ -1881,7 +1893,7 @@ Commands:
   projects files download <project-id> <file-id> --output PATH
                                       Download an uploaded file
   projects statuses <project-id>      Alias for projects task-statuses
-  projects task-statuses <project-id> List the fixed task statuses (key, name, category, color, position)
+  projects task-statuses <project-id> List the task statuses the project's flow uses (key, name, category, color, position)
   activity [--date YYYY-MM-DD|today] [--project ID] [--cursor ID] [--limit N] [--json]
                                       What happened in your projects on a day, oldest first
                                       (today in your time zone by default)
@@ -1920,9 +1932,13 @@ Commands:
   task update <task-id> [--title TITLE] [--project ID]
                                       Update a task
   task status <task-id> <status> [--session | --questions]
-                                      Set a task status; todo --session has it planned one-on-one
-                                      with you in a Herdr tab instead of through Questions
-  task complete <task-id>             Mark a task complete as the current user
+                                      Set a task status by key: backlog, todo, planning, in_progress,
+                                      review, ready_to_deploy, deployed, done, not_doing. The project's
+                                      flow decides which are allowed (simple: backlog, todo, planning,
+                                      in_progress, done, not_doing; software: all); projects
+                                      task-statuses <project-id> lists them. todo --session has it planned
+                                      one-on-one with you in a Herdr tab instead of through Questions
+  task complete <task-id>             Mark a task done as the current user (same as task status <id> done)
   task message <task-id> --body TEXT  Add a task discussion message
   task assign <task-id> --user ID|@mention
                                       Assign a task to a user

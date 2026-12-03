@@ -456,6 +456,27 @@ func TestProjectsUpdateSendsNameDescriptionAndStatus(t *testing.T) {
 	}
 }
 
+func TestProjectsUpdateSendsTheFlow(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"PATCH /api/v1/projects/5": fixed(200, `{"project":{"id":5,"name":"Missionbase","flow":"software"}}`),
+	})
+	setAgentEnv(t, server.URL)
+
+	for _, flow := range []string{"software", "simple"} {
+		out, err := runCapture(t, "projects", "update", "5", "--flow", flow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out, `"flow":"software"`) {
+			t.Fatalf("out = %q, want the server's JSON", out)
+		}
+		req := (*requests)[len(*requests)-1]
+		if req.method != "PATCH" || req.path != "/api/v1/projects/5" || len(req.payload) != 1 || req.payload["flow"] != flow {
+			t.Fatalf("--flow %s: request = %#v, want only flow", flow, req)
+		}
+	}
+}
+
 func TestProjectsUpdateAliasesCallTheSameRoute(t *testing.T) {
 	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
 		"PATCH /api/v1/projects/5": fixed(200, testUpdatedProjectJSON),
@@ -486,6 +507,9 @@ func TestProjectsUpdateRefusesBadArgumentsBeforeSending(t *testing.T) {
 		{[]string{"5"}, "nothing to update"},
 		{[]string{"5", "6", "--name", "X"}, "takes one project id"},
 		{[]string{"5", "--kind", "forever"}, `--kind must be project or ongoing, not "forever"`},
+		{[]string{"5", "--flow", "kanban"}, `--flow must be simple or software, not "kanban"`},
+		{[]string{"5", "--flow", "Software"}, `--flow must be simple or software, not "Software"`},
+		{[]string{"5", "--flow"}, "--flow requires a value"},
 		{[]string{"5", "--name"}, "--name requires a value"},
 		{[]string{"5", "--name", " "}, "--name requires a value"},
 		{[]string{"5", "--description", "text"}, "use --description-file PATH"},
@@ -502,7 +526,7 @@ func TestProjectsUpdateRefusesBadArgumentsBeforeSending(t *testing.T) {
 func TestProjectsUpdateHelp(t *testing.T) {
 	setAgentEnv(t, "http://127.0.0.1:1")
 	out, err := runCapture(t, "projects", "update", "--help")
-	if err != nil || !strings.Contains(out, "projects update <project-id> [--name NAME] [--description-file PATH] [--kind project|ongoing]") {
+	if err != nil || !strings.Contains(out, "projects update <project-id> [--name NAME] [--description-file PATH] [--kind project|ongoing]") || !strings.Contains(out, "[--flow simple|software]") {
 		t.Fatalf("out = %q, err = %v", out, err)
 	}
 }

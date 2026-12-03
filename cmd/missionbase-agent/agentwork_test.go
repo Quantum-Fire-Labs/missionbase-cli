@@ -987,3 +987,30 @@ func TestTaskStatusRefusesNeedsAttention(t *testing.T) {
 		t.Fatalf("requests = %+v, want none", *requests)
 	}
 }
+
+func TestTasksLsHeaderShowsTheProjectFlow(t *testing.T) {
+	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
+		"GET /api/v1/tasks/accessible": fixed(200, `{"tasks":[{"id":1,"title":"Ship it","status":"ready_to_deploy","status_label":"Ready to Deploy","status_category":"open","project":{"id":9,"name":"Engage Spot","flow":"software"}}],"meta":{"total":1,"page":1,"per_page":500,"has_more":false}}`),
+		"GET /api/v1/projects/9":       fixed(200, `{"project":{"id":9,"name":"Engage Spot","flow":"software"}}`),
+	})
+	setAgentEnv(t, server.URL)
+
+	out, err := runCapture(t, "tasks", "ls", "--project", "9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Engage Spot (1 tasks, software flow, from --project)", "Ready to Deploy", "Ship it"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("text output missing %q:\n%s", want, out)
+		}
+	}
+
+	root := t.TempDir()
+	out, err = runCapture(t, "project", "link", "9", "--cwd", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "to project 9 Engage Spot (software flow)") {
+		t.Fatalf("project link output = %q", out)
+	}
+}
