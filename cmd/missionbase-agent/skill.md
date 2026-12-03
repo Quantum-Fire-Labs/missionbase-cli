@@ -128,9 +128,11 @@ task's status.
   list and never "see the description". Give short context and up to 4 options
   that are complete answers.
 - Wait with `{{cli}} task questions <id> --wait` in the background: it exits
-  0 when none are open (`{{cli}} task questions <id> --wait --timeout 30m`
-  exits 6 if they're still open). Then post the decisions as a task message
-  and act on them.
+  0 as soon as something happens for you (a question is answered, resolved or
+  dismissed, or the owner replies in a question's thread) and prints those
+  questions with their threads (`{{cli}} task questions <id> --wait --timeout 30m`
+  exits 6 if nothing happened). If questions are still open, deal with what
+  changed and wait again. Post the decisions as a task message and act on them.
 - Answers can include images: `task questions` saves them and prints their
   paths. Open each one before acting. Additional notes printed under an answer
   apply to the whole set of answers.
@@ -139,7 +141,33 @@ task's status.
   (`{{cli}} task answer <id> <question-id> "…" --source "in a call"` says
   where; it defaults to "in chat"). Close one that no longer needs an answer with
   `{{cli}} task dismiss <id> <question-id> --reason TEXT`. Question ids come
-  from `{{cli}} task questions <id> --status open --json`.
+  from `{{cli}} task questions <id>` (`[open, id 88]`) or
+  `{{cli}} task questions <id> --status open --json`.
+
+### Question threads
+
+Each question is its own thread. The owner answers in their Inbox: picking an
+option resolves the question; they can also mark it resolved without picking,
+or reply in the thread. Their replies are typed into your terminal, naming the
+question:
+
+```text
+Missionbase task <id> (…) question <question-id> ("…") reply: <Name>: "…". Reply in the thread: …
+```
+
+- Answer in that thread, not as a task message:
+  `{{cli}} task question reply <id> <question-id> --body-file PATH` (or
+  `--body TEXT` for a short line). `task questions <id>` shows each thread and
+  whether it's waiting on the owner or on you.
+- A follow-up related to an existing question goes in its thread with new
+  options, not a new `task ask`:
+  `{{cli}} task question reply <id> <question-id> --body-file PATH --option "A" --option "B"`.
+  The options (1-4) replace the question's and reopen it if it was resolved.
+  A reply without options leaves a resolved question resolved.
+- When a conversation settles the question, record the decision:
+  `{{cli}} task question resolve <id> <question-id> --decision TEXT`. It's
+  recorded as the answer, "in the thread". If the owner picked an option or
+  marked it resolved, it's already resolved: don't resolve it again.
 
 ## Messages
 
@@ -167,6 +195,8 @@ typed into your terminal as:
 Missionbase task <id> (…) message: <Name>: "…". Reply: …
 ```
 
+(The owner's replies in a question's thread arrive as `… question <question-id>
+("…") reply: …`; answer those in the thread, see Question threads.)
 They're the owner's requests about that task. Reply on the task with
 `{{cli}} task message <id> --body-file PATH` (`task messages <id>` for the whole
 thread and its attachments), then keep working. Messages route by the terminal

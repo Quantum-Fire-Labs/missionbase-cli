@@ -201,14 +201,14 @@ func TestTaskQuestionsListsByBatchWithAnswers(t *testing.T) {
 	}
 	want := `#42: 3 questions, 1 open
 Asked by Publisher at 2026-11-12T09:00:00Z
-  1. [answered] Old question?
+  1. [answered, id 1] Old question?
      Answer (John Doe): Old answer
 Asked by Publisher at 2026-11-13T05:12:40Z
-  1. [answered] Should a 409 count as delivered?
+  1. [answered, id 2] Should a 409 count as delivered?
      Options: Yes · No
      Answer (John Doe): Yes, treat as delivered
        and log it.
-  2. [open] Cap retries at 1h or 24h?
+  2. [open, id 3] Cap retries at 1h or 24h?
 `
 	if out != want {
 		t.Fatalf("output:\n%s\nwant:\n%s", out, want)
@@ -229,13 +229,13 @@ func TestTaskQuestionsPrintsAdditionalNotesAfterTheirQuestion(t *testing.T) {
 	}
 	want := `#42: 2 questions, 0 open
 Asked by Publisher at 2026-11-13T05:12:40Z
-  1. [answered] Should a 409 count as delivered?
+  1. [answered, id 2] Should a 409 count as delivered?
      Options: Yes · No
      Answer (John Doe): Yes, treat as delivered
        and log it.
      Additional notes (John Doe): Ship it behind a flag.
        Tell me before merging.
-  2. [dismissed] Cap retries at 1h or 24h?
+  2. [dismissed, id 3] Cap retries at 1h or 24h?
      Dismissed by John Doe
      Additional notes (John Doe): Not needed now.
 `
@@ -268,7 +268,7 @@ func TestTaskQuestionsStatusFilterAndJSON(t *testing.T) {
 	if got := mustParseQuery(t, (*requests)[1].query).Get("status"); got != "open" {
 		t.Fatalf("--open query = %q", got)
 	}
-	assertContainsAll(t, out, "  2. [dismissed] Cap retries at 1h or 24h?\n     Dismissed by John Doe\n")
+	assertContainsAll(t, out, "  2. [dismissed, id 3] Cap retries at 1h or 24h?\n     Dismissed by John Doe\n")
 }
 
 func TestTaskQuestionsEmptyList(t *testing.T) {
@@ -331,8 +331,8 @@ func TestTaskQuestionsWaitPollsUntilResolvedAndPrintsWaitedQuestions(t *testing.
 				return 200, questionsList(2, testQuestionQ0, testQuestionQ1Open, testQuestionQ2Open)
 			case 2:
 				return 503, `{"error":{"code":"unavailable","message":"Try again"}}`
-			case 3:
-				return 200, questionsList(1, testQuestionQ0, testQuestionQ1Done, testQuestionQ2Open)
+			case 3: // nothing new yet
+				return 200, questionsList(2, testQuestionQ0, testQuestionQ1Open, testQuestionQ2Open)
 			default:
 				return 200, questionsList(0, testQuestionQ0, testQuestionQ1Done, testQuestionQ2Done)
 			}
@@ -354,11 +354,11 @@ func TestTaskQuestionsWaitPollsUntilResolvedAndPrintsWaitedQuestions(t *testing.
 	}
 	want := `#42: 2 questions, 0 open
 Asked by Publisher at 2026-11-13T05:12:40Z
-  1. [answered] Should a 409 count as delivered?
+  1. [answered, id 2] Should a 409 count as delivered?
      Options: Yes · No
      Answer (John Doe): Yes, treat as delivered
        and log it.
-  2. [dismissed] Cap retries at 1h or 24h?
+  2. [dismissed, id 3] Cap retries at 1h or 24h?
      Dismissed by John Doe
 `
 	if out != want {

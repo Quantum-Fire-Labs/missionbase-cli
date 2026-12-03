@@ -172,7 +172,7 @@ func TestTaskQuestionsWaitDownloadsTheAnswerImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertContainsAll(t, out,
-		"  1. [answered] Question 1?\n     Answer (John Doe): [1 image]\n",
+		"  1. [answered, id 2] Question 1?\n     Answer (John Doe): [1 image]\n",
 		"This answer includes 1 image. Look at it before acting: "+filepath.Join(dir, "q2-1-layout.png")+"\n",
 	)
 }
