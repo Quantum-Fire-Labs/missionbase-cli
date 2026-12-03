@@ -2565,6 +2565,8 @@ func task(args []string) error {
 		return taskAnswer(args[1:])
 	case "dismiss":
 		return taskDismiss(args[1:])
+	case "question":
+		return taskQuestionCommand(args[1:])
 	case "next":
 		return taskNext(args[1:])
 	case "messages", "comments":
@@ -4207,9 +4209,11 @@ Agent work (text output by default; --json for scripts and the Herdr panel):
                                       --option is repeatable (max 4). --file is a JSON array:
                                       [{"body": "...", "context": "...", "options": ["..."]}]
   task questions <task-id> [--status open|answered|dismissed[,...]] [--json]
-                                      List the task's questions with their answers
+                                      List the task's questions with their answers and threads
   task questions <task-id> --wait [--timeout DURATION] [--json]
-                                      Poll every 20s until no question is open, then print the answers
+                                      Poll every 20s until something happens for you: a question is answered,
+                                      resolved or dismissed, or the owner replies in a question's thread;
+                                      then print those questions with their threads
                                       (exit 6 on timeout; DURATION like 90s, 10m, 1h or seconds)
   task answer <task-id> <question-id> "answer" [--option N] [--source TEXT] [--json]
   task answer <task-id> --file PATH [--source TEXT] [--json]
@@ -4218,6 +4222,14 @@ Agent work (text output by default; --json for scripts and the Herdr panel):
                                       --file is a JSON array: [{"id": 12, "answer": "...", "option": 1}]
   task dismiss <task-id> <question-id>... [--reason TEXT] [--json]
                                       Dismiss questions that no longer need an answer
+  task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--json]
+                                      Reply in a question's thread (each question is a thread; the owner's
+                                      replies there are typed into your terminal). --option (repeatable,
+                                      1-4, each up to 500 characters) makes it a follow-up: the options
+                                      replace the question's and reopen it if it was resolved
+  task question resolve <task-id> <question-id> --decision TEXT [--json]
+                                      Resolve a question's thread with what the conversation decided
+                                      (recorded as its answer, "in the thread")
   task next [--cwd DIR | --project ID] [--json]
                                       Next To Do task (the queue to plan) here that is free or yours and
                                       not running; task start moves it to Planning

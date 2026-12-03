@@ -15,7 +15,7 @@ There are two binaries with separate auth/config scopes:
 
 Each binary prints a manual for agents with `--skill`, the way `hc --skill` does. It ships inside the binary (`cmd/<binary>/skill.md`, embedded at build time), needs no API key or network, and matches that release's commands: a test checks that every command and flag the manual names is in the binary's `--help`, so a renamed or removed command fails the build until the manual follows.
 
-- `missionbase-agent --skill`: the agent workflow. Linked folders, the statuses and what each means, `task start --terminal`, planning through Questions (and session mode), approval then build, `task review` and deploying from Ready to Deploy, task chat and project chat, linking tasks, project notes and activity.
+- `missionbase-agent --skill`: the agent workflow. Linked folders, the statuses and what each means, `task start --terminal`, planning through Questions (and session mode) and question threads, approval then build, `task review` and deploying from Ready to Deploy, task chat and project chat, linking tasks, project notes and activity.
 - `missionbase --skill`: the user CLI for an agent acting as the person: their work and day, tasks, projects, daily and project notes, activity and the raw helpers.
 
 The wrappers (`missionbase-claude`, `missionbase-codex`, `missionbase-prime`) pass `--skill` through unchanged. They set `MISSIONBASE_AGENT_SLUG`, and when `missionbase-<slug>` is on `PATH` the manual's commands name that wrapper (`missionbase-claude task start …`); otherwise they name `missionbase-agent`.
@@ -150,6 +150,8 @@ missionbase-agent task questions <task-id> [--status open|answered|dismissed[,..
 missionbase-agent task questions <task-id> --wait [--timeout DURATION] [--json]
 missionbase-agent task answer <task-id> <question-id> "the owner's answer" [--option N] [--source TEXT] [--json]
 missionbase-agent task dismiss <task-id> <question-id>... [--reason TEXT] [--json]
+missionbase-agent task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--json]
+missionbase-agent task question resolve <task-id> <question-id> --decision TEXT [--json]
 missionbase-agent task next [--cwd DIR | --project ID] [--json]
 missionbase-agent tasks ls [--all] [--status open|done|canceled|all|STATUS[,STATUS]] [--needs-you] [--cwd DIR | --project ID] [--json]
 missionbase-agent tasks changes [--since CURSOR] [--project ID[,ID]] [--json]
@@ -165,7 +167,7 @@ missionbase-agent project chat reply [ID] --body-file PATH [--json]
 - **`task start`** assigns the acting agent to the task, records where the work runs (hc core id, machine name, terminal) and moves Backlog/To Do to Planning (`POST /api/v1/tasks/:id/work`): picked-up work is planned with its owner before it's built. A Planning or In Progress task keeps its status; once the owner approves the plan, move it on with `task status <id> in_progress`. Without `--terminal`, in a T3 Code thread it records this machine's host name and the thread id (`$T3CODE_THREAD_ID`), with no `hc` involved; otherwise it uses `$HC_TERMINAL_ID` on this machine. `--terminal t7` is a terminal on this machine; `--terminal omarchy-intel/t7` is a terminal on a machine from `hc machine ls` (matched by name, host, target or core id). The core id comes from `hc server status --json` / `hc machine ls --json`; `hc` is only run by `task start`, with a 3 second timeout. If another agent is already running the task elsewhere, it exits 3 and says who is running it where; `--force` takes the work over.
 - **`task stop`** clears where your work runs and keeps you assigned (`DELETE /api/v1/tasks/:id/work`). "Nothing of yours was running" is not an error.
 - **`task attention`** asks the reason as one question (a shortcut for `task ask` with one question and no options). `clear` dismisses the task's open questions. Neither changes the task's status.
-- **`task ask`** and **`task questions`** ask the task's owner questions and read the answers; **`task answer`** and **`task dismiss`** record answers the owner gave elsewhere (in chat) and dismiss questions. See [Agent questions](#agent-questions).
+- **`task ask`** and **`task questions`** ask the task's owner questions and read the answers; **`task answer`** and **`task dismiss`** record answers the owner gave elsewhere (in chat) and dismiss questions. **`task question reply`** and **`task question resolve`** answer in a question's thread and record what it decided. See [Agent questions](#agent-questions) and [Question threads](#question-threads).
 - **`tasks ls`** lists the current project's tasks, open by default, in status order and then project order (`GET /api/v1/tasks/accessible?project_ids=<id>`, all pages). `--status` takes a category (`open`, `done`, `canceled`), `all`, or status keys such as `planning` or `todo,in_progress`. `--needs-you` keeps only the tasks waiting on their owner (open questions or a live permission prompt; `needs_you=true`), and the text output marks every such task "needs you" (with the oldest open question when there is one). `--status needs_attention` is refused with a pointer to `--needs-you`. `--all` lists every project you can access, ordered by project name (the same endpoint without `project_ids`). JSON: `{"project": {...} | null, "tasks": [...], "cursor": "..."}`. `cursor` is a changes-feed cursor taken before the list was read: the first page's `meta.cursor`, which is the earliest. It is `null` only if the server sent none.
 - **`tasks changes`** returns tasks changed since a cursor (open and closed), following pages until done, deduped by id, with deleted tasks removed. Treat the cursor as opaque. Without `--since` it starts from the beginning. JSON: `{"tasks": [...], "deleted_task_ids": [...], "cursor": "..."}`.
 - **`task next`** asks Missionbase for the next task in the current project (`GET /api/v1/projects/:id/tasks/next`): the first To Do task (To Do is the queue of work to plan) in project order that nobody is running and that is unassigned or assigned to you; `task start` then moves it to Planning. In Progress, Planning and Backlog tasks, and tasks with open questions, are never picked. With no project it returns your next assigned task from `GET /api/v1/agent/work`, which never returns a Planning task or one with open questions. JSON: `{"has_work": bool, "task": {...} | null, "project": {...} | null}`.
@@ -256,15 +258,15 @@ missionbase-agent: Invalid questions (HTTP 422 validation_error)
 
 A Done or Not Doing task is refused with `Task is closed; reopen it before asking questions (HTTP 422 task_closed)`. Closing a task dismisses its open questions.
 
-`task questions` lists every question on the task (`GET /api/v1/tasks/:id/questions`), grouped by the ask they came from, with its status and the answer or dismissal. `--status` takes `open`, `answered` and `dismissed`, comma-separated (`--open` is short for `--status open`). `--json` prints `{"task_id", "open_count", "questions"}`.
+`task questions` lists every question on the task (`GET /api/v1/tasks/:id/questions`), grouped by the ask they came from, with its status and id, its thread, and the answer or dismissal. `--status` takes `open`, `answered` and `dismissed`, comma-separated (`--open` is short for `--status open`). `--json` prints `{"task_id", "open_count", "owner_replied_at", "questions"}`.
 
 ```text
 #42: 2 questions, 0 open
 Asked by Publisher at 2026-11-13T05:12:40Z
-  1. [answered] Should a 409 from Optimus count as delivered?
+  1. [answered, id 7] Should a 409 from Optimus count as delivered?
      Options: Yes, treat as delivered · No, keep as failure
      Answer (John Doe): Yes, treat as delivered
-  2. [dismissed] Cap total retry time at 1 hour or 24 hours?
+  2. [dismissed, id 8] Cap total retry time at 1 hour or 24 hours?
      Options: 1 hour · 24 hours
      Dismissed by John Doe
 ```
@@ -272,10 +274,10 @@ Asked by Publisher at 2026-11-13T05:12:40Z
 **Images in answers.** The owner can answer with images, and an image alone is an answer. `task questions` (and `--wait`) saves an answer's images to `~/.cache/missionbase/answers/<task-id>/` (`$XDG_CACHE_HOME/missionbase/answers/<task-id>/` when set), named `q<question-id>-<n>-<filename>`, and prints their paths under the answer. Look at them before acting on the answer. An image-only answer reads `[2 images]`. Images already saved are reused. The download uses the image's signed URL, without the API key. If one can't be saved, its URL is printed instead and the command still succeeds.
 
 ```text
-  1. [answered] Which layout should the settings page use?
+  1. [answered, id 7] Which layout should the settings page use?
      Answer (John Doe): This one
      This answer includes 2 images. Look at them before acting: /home/me/.cache/missionbase/answers/42/q7-1-layout.png, /home/me/.cache/missionbase/answers/42/q7-2-mobile.png
-  2. [answered] Can you share a screenshot of the bug?
+  2. [answered, id 8] Can you share a screenshot of the bug?
      Answer (John Doe): [1 image]
      This answer includes 1 image. Look at it before acting: /home/me/.cache/missionbase/answers/42/q8-1-bug.png
 ```
@@ -283,14 +285,14 @@ Asked by Publisher at 2026-11-13T05:12:40Z
 **Additional notes.** The owner can add notes for the whole set of answers they send (the Additional notes box at the end of the Questions panel). They're stored on the last question that send resolved, as `note` in the API, and `task questions` (and `--wait`) prints them under that question's answer. Read them with the answers: they apply to the whole set.
 
 ```text
-  2. [answered] Cap total retry time at 1 hour or 24 hours?
+  2. [answered, id 8] Cap total retry time at 1 hour or 24 hours?
      Answer (John Doe): 24 hours
      Additional notes (John Doe): Ship it behind a flag and tell me before merging.
 ```
 
 Each question in the API carries `answer_attachments: [{"filename", "content_type", "byte_size", "url"}]`. With `--json`, `task questions` adds `local_path` to each saved image (or `download_error` when it couldn't be saved).
 
-`task questions --wait` polls every 20 seconds until the task has no open questions, then prints the questions that were open when it started. If none were open (the owner answered before the first poll), it prints the latest ask. It exits 0 when they are resolved. `--timeout` takes a duration (`90s`, `10m`, `1h`) or a number of seconds; without it, it waits indefinitely. On timeout it exits 6 (with `--json`, after printing the last response). Network errors, HTTP 429 and 5xx responses are retried on the next poll; other API errors stop it with exit 1. A manual status change also dismisses open questions, so `--wait` finishes then too: check each question's status.
+`task questions --wait` polls every 20 seconds until something happens for the agent: fewer questions are open (`open_count` drops), any question's status changes (answered, dismissed, or reopened), or `owner_replied_at` changes from what it was when the wait started (the owner replied in a [question thread](#question-threads)). It then prints the questions that were open when it started, plus any that changed since, with their threads. If none were open (the owner answered before the first poll), it prints the latest ask. It exits 0 then; when questions are still open it ends with "N questions still open; wait again with: …". The agent asking more questions meanwhile doesn't end the wait. `--timeout` takes a duration (`90s`, `10m`, `1h`) or a number of seconds; without it, it waits indefinitely. On timeout it exits 6 (with `--json`, after printing the last response). Network errors, HTTP 429 and 5xx responses are retried on the next poll; other API errors stop it with exit 1. A manual status change also dismisses open questions, so `--wait` finishes then too: check each question's status.
 
 `task show` prints the task detail JSON, which includes every question in `questions.items`.
 
@@ -321,6 +323,43 @@ Recorded 1 answer given in chat on #42 "Webhook retries"
      Answer (given in chat, recorded by Claude): Yes, treat it as delivered and log it
 1 question still open
 ```
+
+#### Question threads
+
+Each question is a thread (Missionbase #719). The owner answers in their Inbox: picking an option resolves the question, "mark resolved" resolves it as it stands, and a typed reply goes to the agent. The [missionbase-herdr](https://github.com/Quantum-Fire-Labs/missionbase-herdr) bridge types the owner's thread replies into the agent's terminal like task chat, naming the question:
+
+```text
+Missionbase task 42 (Webhook retries) question 7 ("Should a 409 from Optimus count as delivered?") reply: John: "Does a 409 mean it was saved?". Reply in the thread: missionbase-claude task question reply 42 7 --body-file PATH
+```
+
+```bash
+# Answer in the thread (Markdown; --body TEXT for a short line)
+missionbase-agent task question reply 42 7 --body-file /tmp/reply.md
+
+# A follow-up: new options replace the question's and reopen it if it was resolved
+missionbase-agent task question reply 42 7 --body "Then which should we log?" --option "Log it" --option "Don't log it"
+
+# The conversation settled it: record the decision as the answer
+missionbase-agent task question resolve 42 7 --decision "Treat a 409 as delivered and log it"
+```
+
+`task question reply` sends `POST /api/v1/tasks/:id/questions/:question_id/messages` with `{"body", "options"}`. Without `--option` it's a plain reply, and a resolved question stays resolved (an acknowledgement). With `--option` (1 to 4, non-blank, each at most 500 characters, checked before sending) it's a follow-up: use it for anything related to an existing question instead of a new `task ask`. The text output confirms the reply and, for a follow-up, says "Follow-up: reopened with options …" when the question had been resolved (it reads the task's questions first to tell). `--json` prints the server's response (`question`, `task`, `message`).
+
+`task question resolve` sends `POST /api/v1/tasks/:id/questions/:question_id/resolution` with `{"decision"}`. The decision is recorded as the question's answer with `answer_source` "in the thread"; the output prints the question and how many are still open, and `--json` prints `{"question", "task", "open_remaining"}`. Resolving a question that's already resolved is refused: "This question is already resolved (HTTP 422 validation_error)".
+
+In `task questions`, each thread prints under its question, oldest first, and an open question says who has the next word, from `waiting_on_owner`:
+
+```text
+  1. [open, id 7] Should a 409 from Optimus count as delivered?
+     Options: Yes, treat as delivered · No, keep as failure
+     Thread:
+       John Doe at 2026-11-13T06:00:00Z: Does a 409 mean it was saved?
+     Waiting on you: reply with missionbase-agent task question reply 42 7 --body-file PATH
+  2. [open, id 8] Cap total retry time at 1 hour or 24 hours?
+     Waiting on the owner
+```
+
+Thread messages carry `id`, `body`, `sender` (`type`, `id`, `name`, `handle`), `created_at`, `awaiting_delivery` and `delivered_at`. They don't appear in `task messages`.
 
 #### Exit codes
 

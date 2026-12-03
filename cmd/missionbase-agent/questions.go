@@ -53,6 +53,7 @@ func (p *questionPerson) display() string {
 
 type taskQuestion struct {
 	ID         int64           `json:"id"`
+	TaskID     int64           `json:"task_id"`
 	Batch      string          `json:"batch"`
 	Position   int             `json:"position"`
 	Body       string          `json:"body"`
@@ -72,6 +73,10 @@ type taskQuestion struct {
 	// Additional notes the owner sent with a set of answers, on the last
 	// question that send resolved.
 	Note *string `json:"note"`
+	// The question's thread (#719), oldest first, and whether the owner has
+	// the next word (nil from servers without threads).
+	Thread         []threadMessage `json:"thread"`
+	WaitingOnOwner *bool           `json:"waiting_on_owner"`
 }
 
 // questionInput is one question as sent to POST /api/v1/tasks/:id/questions
@@ -113,7 +118,7 @@ func printQuestion(q taskQuestion, indent string, showStatus bool) {
 	}
 	head := indent + number
 	if showStatus {
-		head += "[" + q.Status + "] "
+		head += "[" + q.Status + ", id " + strconv.FormatInt(q.ID, 10) + "] "
 	}
 	inner := indent + strings.Repeat(" ", len(number))
 	fmt.Println(head + indentBlock(q.Body, inner))
@@ -123,6 +128,7 @@ func printQuestion(q taskQuestion, indent string, showStatus bool) {
 	if len(q.Options) > 0 {
 		fmt.Println(inner + "Options: " + strings.Join(q.Options, " · "))
 	}
+	printThread(q, inner, showStatus)
 	switch q.Status {
 	case "answered":
 		label := "Answer"
@@ -369,15 +375,19 @@ func normalizeQuestions(questions []questionInput, fromFile bool) error {
 
 const taskQuestionsUsage = `usage: missionbase-agent task questions <task-id> [--status open|answered|dismissed[,...]] [--json]
        missionbase-agent task questions <task-id> --wait [--timeout DURATION] [--json]
-  --wait polls every 20s until the task has no open questions, then prints the questions it waited on.
+  --wait polls every 20s until something happens for you: a question is answered, resolved or dismissed,
+  or the owner replies in a question's thread. It then prints the questions it waited on and the ones
+  that changed, with their threads.
   Images in answers are saved to ~/.cache/missionbase/answers/<task-id>/ and listed under the answer;
   --json adds each image's local_path.
   --timeout takes a Go duration (90s, 10m, 1h) or seconds; it exits 6 if questions are still open.`
 
 type questionsResponse struct {
-	TaskID    int64          `json:"task_id"`
-	OpenCount int            `json:"open_count"`
-	Questions []taskQuestion `json:"questions"`
+	TaskID    int64 `json:"task_id"`
+	OpenCount int   `json:"open_count"`
+	// The owner's newest message in any question's thread (#719).
+	OwnerRepliedAt *string        `json:"owner_replied_at"`
+	Questions      []taskQuestion `json:"questions"`
 }
 
 func taskQuestions(args []string) error {
@@ -509,9 +519,12 @@ func parseWaitTimeout(value string) (time.Duration, error) {
 	return d, nil
 }
 
-// waitForQuestions polls GET …/questions until open_count is 0. It then prints
-// the questions that were open when it started (or, if none were, the latest
-// batch, which the owner may have answered before the first poll).
+// waitForQuestions polls GET …/questions until something happens for the
+// agent: no question is open, open_count drops, a question's status changes,
+// or owner_replied_at changes (the owner replied in a thread, #719). It then
+// prints the questions that were open when it started (or, if none were, the
+// latest batch, which the owner may have answered before the first poll) and
+// any question that changed since.
 // Network errors and 5xx responses are retried; other API errors stop it.
 func waitForQuestions(taskID, path string, timeout time.Duration, jsonOut bool) error {
 	var deadline time.Time
@@ -519,6 +532,7 @@ func waitForQuestions(taskID, path string, timeout time.Duration, jsonOut bool) 
 		deadline = time.Now().Add(timeout)
 	}
 	var waitedOn map[int64]bool
+	var start questionsWaitStart
 	for {
 		body, response, err := fetchQuestions(path)
 		if err != nil {
@@ -529,20 +543,25 @@ func waitForQuestions(taskID, path string, timeout time.Duration, jsonOut bool) 
 		} else {
 			if waitedOn == nil {
 				waitedOn = questionsToWaitOn(response.Questions)
+				start = newQuestionsWaitStart(response)
 			}
-			if response.OpenCount == 0 && countOpen(response.Questions) == 0 {
+			allResolved := response.OpenCount == 0 && countOpen(response.Questions) == 0
+			if allResolved || start.changed(response) {
 				if jsonOut {
 					downloadAnswerImages(taskID, response.Questions)
 					return printQuestionsJSON(body, response.Questions)
 				}
 				var shown []taskQuestion
 				for _, q := range response.Questions {
-					if waitedOn[q.ID] {
+					if waitedOn[q.ID] || start.touched(q) {
 						shown = append(shown, q)
 					}
 				}
 				downloadAnswerImages(taskID, shown)
 				printQuestionsSummary(taskID, response, shown)
+				if !allResolved {
+					fmt.Printf("%s still open; wait again with: missionbase-agent task questions %s --wait\n", plural(response.OpenCount, "question"), taskID)
+				}
 				return nil
 			}
 			if !deadline.IsZero() && !time.Now().Before(deadline) {
