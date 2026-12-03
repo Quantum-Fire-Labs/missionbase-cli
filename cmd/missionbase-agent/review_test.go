@@ -193,12 +193,12 @@ func TestTaskStatusAndReviewHelp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Your run stays open", "Ready to Deploy: merge it into master", "deployed"} {
+	for _, want := range []string{"your run stays open", "their notes come back as task messages", "When the owner moves", "it to Ready to Deploy (you get a task chat message), merge it into master and deploy it", "deployed"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("task review --help missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "complete") || strings.Contains(out, "ends your run") {
+	if strings.Contains(out, "complete") || strings.Contains(out, "ends your run") || strings.Contains(out, "approves") || strings.Contains(out, "In Progress") {
 		t.Fatalf("task review --help still describes the old flow:\n%s", out)
 	}
 }

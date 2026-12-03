@@ -9,9 +9,10 @@
 // (being planned with its owner, not built: the agent asks questions and
 // writes the plan into the task) and in_progress (being built, once the owner
 // approves the plan). Software projects then add review (finished and
-// verified, waiting for the owner to check what `task review` listed),
-// ready_to_deploy (the owner approved it: merge it into master and deploy it)
-// and deployed (live). done closes the task; not_doing drops it.
+// verified, waiting for the owner to look at what `task review` listed),
+// ready_to_deploy (the owner moved it here, or told the agent to: merge it
+// into master and deploy it) and deployed (live). done closes the task;
+// not_doing drops it.
 //
 // Flows, set per project with `projects update <id> --flow simple|software`:
 //   - simple (the default, and for tasks with no project): backlog, todo,
@@ -21,8 +22,11 @@
 // Agents may set any status in the project's flow; the server checks the key
 // against the flow and refuses one the project doesn't use. `task review`
 // moves a task to review with its completion message and check items and
-// keeps the agent's run open, so the agent that built it can merge and deploy
-// it once the owner approves (ready_to_deploy), then set deployed.
+// keeps the agent's run open. Check items never change a task's status: they
+// only show the owner what to look at, and the owner's notes come back as
+// task messages while the task stays in review. Only the owner moving the
+// task to ready_to_deploy (or telling the agent to) starts a deploy; the
+// agent then merges and deploys it and sets deployed.
 //
 // A todo or planning task has a planning mode: questions (the default) or
 // session (planned one-on-one with the owner in a Herdr tab; see

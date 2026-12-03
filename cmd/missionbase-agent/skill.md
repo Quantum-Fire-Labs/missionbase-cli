@@ -31,11 +31,12 @@ pass `--project <id>`. A machine-wide default project doesn't count as linked.
 - **In Progress:** being built: someone is working on it now, or it's waiting
   on Questions you asked for that work. When nobody is working on it and nothing
   is pending, move it to Backlog, not To Do. Don't leave it In Progress.
-- **Review:** built and verified, waiting for the owner to check what you
-  listed. Move it there with `task review`. Your run stays open.
-- **Ready to Deploy:** the owner approved it: merge it into master and deploy
-  it. The owner's move to Ready to Deploy reaches you in task chat. Move it
-  there yourself only once the owner said it's good to deploy.
+- **Review:** built and verified, waiting for the owner to look at what you
+  listed. Move it there with `task review`. Your run stays open. The check
+  items never change the status: they only show the owner what to look at.
+- **Ready to Deploy:** the owner moved it here (or told you to): merge it into
+  master and deploy it. When the owner moves it, you get a task chat message.
+  Move it there yourself only once the owner told you to.
 - **Deployed:** live. Set it once the deploy is done.
 - **Done:** finished. The owner or an agent sets it.
 - **Not Doing:** dropped.
@@ -80,11 +81,12 @@ one the project doesn't use. `complete` is no longer a status: use `done`.
    shows 1 of 3"). For items that need detail (a link, steps), use
    `--items-file PATH` instead: a JSON array of `{"line", "detail"}`, the
    detail in Markdown. This moves the task to Review; your run stays open. The
-   owner checks each item: anything that needs work comes back as their message
-   on the task and the task returns to In Progress; when all look good, it goes
-   to Ready to Deploy.
-6. **Deploy it** when it reaches Ready to Deploy: merge it into master and
-   deploy it, then `{{cli}} task status <id> deployed` once it's live. The
+   owner looks at it: their notes (anything that needs work) come back as task
+   messages, and the task stays in Review while you fix them. The checks never
+   move the task.
+6. **Deploy it** when the owner moves it to Ready to Deploy (you get a task
+   chat message) or tells you to (then set `ready_to_deploy` yourself): merge
+   it into master and deploy it, then `{{cli}} task status <id> deployed` once it's live. The
    owner or an agent then sets `done`. In a simple project, there's no Review:
    set `done` when the work is finished.
 
@@ -170,7 +172,8 @@ They're the owner's requests about that task. Reply on the task with
 thread and its attachments), then keep working. Messages route by the terminal
 your run records: if you move to another terminal, run
 `{{cli}} task start <id> --terminal <new address>` again. Your run stays open
-through Review and Ready to Deploy, so the owner's approval reaches you here.
+through Review and Ready to Deploy, so the owner's notes and their move to
+Ready to Deploy reach you here.
 Once your run ends (`task stop`, or the work stops), the task's messages go to
 the project's orchestrator instead.
 

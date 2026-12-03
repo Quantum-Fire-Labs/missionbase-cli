@@ -2949,9 +2949,10 @@ func taskMove(args []string) error {
 }
 
 const taskReviewUsage = `usage: missionbase-agent task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH)
-  Moves the task to Review with the completion message (its first line is the result) and what to check.
-  Your run stays open. When the owner approves, the task goes to Ready to Deploy: merge it into master
-  and deploy it, then set it to deployed once it's live (task status <task-id> deployed).
+  Moves the task to Review with the completion message (its first line is the result) and what to check;
+  your run stays open. The owner looks at it; their notes come back as task messages. When the owner moves
+  it to Ready to Deploy (you get a task chat message), merge it into master and deploy it, then set it to
+  deployed once it's live (task status <task-id> deployed).
   --item is repeatable (1 to 10): one line each on what the owner should check.
   --items-file is a JSON array of 1 to 10 items, for items that need detail (Markdown: a link, steps):
     [{"line": "Home's Review rows show progress", "detail": "Reload [Home](https://dash.missionbase.app)"}]`
@@ -2969,8 +2970,10 @@ const maxReviewLine = 280
 // taskReview moves a task to Review (#349) with what to check: it posts the
 // completion message (the body file, Markdown; its first line is the result)
 // with the items the owner should check (#544). The agent's run stays open
-// (#709): when the owner approves, the task goes to Ready to Deploy (merge it
-// into master and deploy it), and once it's live the agent sets deployed.
+// (#709). Check items never change the task's status: the owner's notes come
+// back as task messages and the task stays in Review. When the owner moves it
+// to Ready to Deploy (the agent gets a task chat message), the agent merges
+// it into master, deploys it and sets deployed once it's live.
 func taskReview(args []string) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println(taskReviewUsage)
@@ -4171,11 +4174,11 @@ Commands:
   task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH)
                                       Move a verified task to Review with what to check: posts the completion
                                       message (first line: the result) with the 1-10 items the owner should
-                                      check. Your run stays open. --item is one line each; --items-file is
-                                      JSON [{"line", "detail"}] for items with detail. The owner checks each
-                                      one: anything that needs work comes back as a task message (In
-                                      Progress); when the owner approves, the task goes to Ready to Deploy:
-                                      merge it into master and deploy it, then set it to deployed once live
+                                      check; your run stays open. --item is one line each; --items-file is
+                                      JSON [{"line", "detail"}] for items with detail. The owner looks at it;
+                                      their notes come back as task messages. When the owner moves it to
+                                      Ready to Deploy (you get a task chat message), merge it into master and
+                                      deploy it, then set it to deployed once it's live
   task messages <task-id> [--limit N] Show task discussion messages
   task comments <task-id> [--limit N] Legacy alias for task messages
   task participants list <task-id>    List task participants
