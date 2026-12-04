@@ -2567,6 +2567,8 @@ func task(args []string) error {
 		return taskDismiss(args[1:])
 	case "question":
 		return taskQuestionCommand(args[1:])
+	case "post-update":
+		return taskPostUpdate(args[1:])
 	case "next":
 		return taskNext(args[1:])
 	case "messages", "comments":
@@ -4222,14 +4224,22 @@ Agent work (text output by default; --json for scripts and the Herdr panel):
                                       --file is a JSON array: [{"id": 12, "answer": "...", "option": 1}]
   task dismiss <task-id> <question-id>... [--reason TEXT] [--json]
                                       Dismiss questions that no longer need an answer
-  task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--json]
+  task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--reopen] [--json]
                                       Reply in a question's thread (each question is a thread; the owner's
                                       replies there are typed into your terminal). --option (repeatable,
                                       1-4, each up to 500 characters) makes it a follow-up: the options
-                                      replace the question's and reopen it if it was resolved
+                                      replace the question's. A resolved thread stays closed: post news with
+                                      task post-update. --reopen posts in a resolved thread anyway and
+                                      reopens it (the owner's message crossed with the resolve, or the
+                                      decision can't stand or was recorded wrongly)
   task question resolve <task-id> <question-id> --decision TEXT [--json]
                                       Resolve a question's thread with what the conversation decided
                                       (recorded as its answer, "in the thread")
+  task post-update <task-id> TITLE [--body-file PATH | --body TEXT] [--json]
+                                      Post news (deployed, blocked, done) as a new update thread, not in a
+                                      resolved question's thread. The body is its first message (default:
+                                      the title). It starts resolved; the owner's replies in it are typed
+                                      into your terminal and you answer with task question reply
   task next [--cwd DIR | --project ID] [--json]
                                       Next To Do task (the queue to plan) here that is free or yours and
                                       not running; task start moves it to Planning

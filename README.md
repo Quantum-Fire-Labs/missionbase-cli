@@ -150,8 +150,9 @@ missionbase-agent task questions <task-id> [--status open|answered|dismissed[,..
 missionbase-agent task questions <task-id> --wait [--timeout DURATION] [--json]
 missionbase-agent task answer <task-id> <question-id> "the owner's answer" [--option N] [--source TEXT] [--json]
 missionbase-agent task dismiss <task-id> <question-id>... [--reason TEXT] [--json]
-missionbase-agent task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--json]
+missionbase-agent task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--reopen] [--json]
 missionbase-agent task question resolve <task-id> <question-id> --decision TEXT [--json]
+missionbase-agent task post-update <task-id> TITLE [--body-file PATH | --body TEXT] [--json]
 missionbase-agent task next [--cwd DIR | --project ID] [--json]
 missionbase-agent tasks ls [--all] [--status open|done|canceled|all|STATUS[,STATUS]] [--needs-you] [--cwd DIR | --project ID] [--json]
 missionbase-agent tasks changes [--since CURSOR] [--project ID[,ID]] [--json]
@@ -167,7 +168,7 @@ missionbase-agent project chat reply [ID] --body-file PATH [--json]
 - **`task start`** assigns the acting agent to the task, records where the work runs (hc core id, machine name, terminal) and moves Backlog/To Do to Planning (`POST /api/v1/tasks/:id/work`): picked-up work is planned with its owner before it's built. A Planning or In Progress task keeps its status; once the owner approves the plan, move it on with `task status <id> in_progress`. Without `--terminal`, in a T3 Code thread it records this machine's host name and the thread id (`$T3CODE_THREAD_ID`), with no `hc` involved; otherwise it uses `$HC_TERMINAL_ID` on this machine. `--terminal t7` is a terminal on this machine; `--terminal omarchy-intel/t7` is a terminal on a machine from `hc machine ls` (matched by name, host, target or core id). The core id comes from `hc server status --json` / `hc machine ls --json`; `hc` is only run by `task start`, with a 3 second timeout. If another agent is already running the task elsewhere, it exits 3 and says who is running it where; `--force` takes the work over.
 - **`task stop`** clears where your work runs and keeps you assigned (`DELETE /api/v1/tasks/:id/work`). "Nothing of yours was running" is not an error.
 - **`task attention`** asks the reason as one question (a shortcut for `task ask` with one question and no options). `clear` dismisses the task's open questions. Neither changes the task's status.
-- **`task ask`** and **`task questions`** ask the task's owner questions and read the answers; **`task answer`** and **`task dismiss`** record answers the owner gave elsewhere (in chat) and dismiss questions. **`task question reply`** and **`task question resolve`** answer in a question's thread and record what it decided. See [Agent questions](#agent-questions) and [Question threads](#question-threads).
+- **`task ask`** and **`task questions`** ask the task's owner questions and read the answers; **`task answer`** and **`task dismiss`** record answers the owner gave elsewhere (in chat) and dismiss questions. **`task question reply`** and **`task question resolve`** answer in a question's thread and record what it decided; **`task post-update`** posts news as a new update thread. See [Agent questions](#agent-questions) and [Question threads](#question-threads).
 - **`tasks ls`** lists the current project's tasks, open by default, in status order and then project order (`GET /api/v1/tasks/accessible?project_ids=<id>`, all pages). `--status` takes a category (`open`, `done`, `canceled`), `all`, or status keys such as `planning` or `todo,in_progress`. `--needs-you` keeps only the tasks waiting on their owner (open questions or a live permission prompt; `needs_you=true`), and the text output marks every such task "needs you" (with the oldest open question when there is one). `--status needs_attention` is refused with a pointer to `--needs-you`. `--all` lists every project you can access, ordered by project name (the same endpoint without `project_ids`). JSON: `{"project": {...} | null, "tasks": [...], "cursor": "..."}`. `cursor` is a changes-feed cursor taken before the list was read: the first page's `meta.cursor`, which is the earliest. It is `null` only if the server sent none.
 - **`tasks changes`** returns tasks changed since a cursor (open and closed), following pages until done, deduped by id, with deleted tasks removed. Treat the cursor as opaque. Without `--since` it starts from the beginning. JSON: `{"tasks": [...], "deleted_task_ids": [...], "cursor": "..."}`.
 - **`task next`** asks Missionbase for the next task in the current project (`GET /api/v1/projects/:id/tasks/next`): the first To Do task (To Do is the queue of work to plan) in project order that nobody is running and that is unassigned or assigned to you; `task start` then moves it to Planning. In Progress, Planning and Backlog tasks, and tasks with open questions, are never picked. With no project it returns your next assigned task from `GET /api/v1/agent/work`, which never returns a Planning task or one with open questions. JSON: `{"has_work": bool, "task": {...} | null, "project": {...} | null}`.
@@ -336,14 +337,22 @@ Missionbase task 42 (Webhook retries) question 7 ("Should a 409 from Optimus cou
 # Answer in the thread (Markdown; --body TEXT for a short line)
 missionbase-agent task question reply 42 7 --body-file /tmp/reply.md
 
-# A follow-up: new options replace the question's and reopen it if it was resolved
+# A follow-up on an open question: new options replace the question's
 missionbase-agent task question reply 42 7 --body "Then which should we log?" --option "Log it" --option "Don't log it"
 
 # The conversation settled it: record the decision as the answer
 missionbase-agent task question resolve 42 7 --decision "Treat a 409 as delivered and log it"
+
+# News goes in a new update thread, not in the resolved question's thread
+missionbase-agent task post-update 42 "Deployed: 409s count as delivered" --body-file /tmp/update.md
+
+# The decision can't stand (or the owner's message crossed with the resolve): post in it anyway and reopen it
+missionbase-agent task question reply 42 7 --reopen --body-file /tmp/reply.md
 ```
 
-`task question reply` sends `POST /api/v1/tasks/:id/questions/:question_id/messages` with `{"body", "options"}`. Without `--option` it's a plain reply, and a resolved question stays resolved (an acknowledgement). With `--option` (1 to 4, non-blank, each at most 500 characters, checked before sending) it's a follow-up: use it for anything related to an existing question instead of a new `task ask`. The text output confirms the reply and, for a follow-up, says "Follow-up: reopened with options …" when the question had been resolved (it reads the task's questions first to tell). `--json` prints the server's response (`question`, `task`, `message`).
+`task question reply` sends `POST /api/v1/tasks/:id/questions/:question_id/messages` with `{"body", "options", "reopen"}`. With `--option` (1 to 4, non-blank, each at most 500 characters, checked before sending) it's a follow-up: use it for anything related to an existing question instead of a new `task ask`. A resolved thread stays closed (Missionbase #728): the server refuses an agent's message in it (422, its hint printed as is: post news with `task post-update`, or `--reopen`) unless `--reopen` sends `"reopen": true`, which posts the message and reopens the thread. Use it only when the message belongs there: the owner's message crossed with the resolve, the decision can't stand, or it was recorded wrongly. Options alone don't reopen a thread. With `--reopen` the text output says "Reopened the thread" (or "Follow-up: reopened with options …") when the question had been resolved (it reads the task's questions first to tell). `--json` prints the server's response (`question`, `task`, `message`).
+
+`task post-update <task-id> TITLE` sends `POST /api/v1/tasks/:id/updates` with `{"title", "body"}`: news for the owner (deployed, blocked, done) as a new update thread. The title is required (at most 10,000 characters, checked before sending); the body (`--body-file PATH` or `--body TEXT`, Markdown) is its first message and defaults to the title on the server. An update starts resolved. If the owner replies in it, the bridge types their message into your terminal like any thread reply; answer with `task question reply`, and resolve it with `task question resolve` if needed. The output is `Posted update <id> on #<task> "<task title>"`; `--json` prints `{"update", "task"}`. Only the acting agent can post one.
 
 `task question resolve` sends `POST /api/v1/tasks/:id/questions/:question_id/resolution` with `{"decision"}`. The decision is recorded as the question's answer with `answer_source` "in the thread"; the output prints the question and how many are still open, and `--json` prints `{"question", "task", "open_remaining"}`. Resolving a question that's already resolved is refused: "This question is already resolved (HTTP 422 validation_error)".
 
@@ -358,6 +367,8 @@ In `task questions`, each thread prints under its question, oldest first, and an
   2. [open, id 8] Cap total retry time at 1 hour or 24 hours?
      Waiting on the owner
 ```
+
+Question payloads carry `kind`: `question`, or `update` for an update thread. `task questions` prints an update as `[update, id N]`, or `[update · reopened, id N]` while it's open because the owner replied, with its thread but no options or answer, under "Update posted by …".
 
 Thread messages carry `id`, `body`, `sender` (`type`, `id`, `name`, `handle`), `created_at`, `awaiting_delivery` and `delivered_at`. They don't appear in `task messages`.
 

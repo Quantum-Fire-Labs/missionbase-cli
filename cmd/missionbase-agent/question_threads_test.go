@@ -78,7 +78,7 @@ func TestTaskQuestionReplyWithOptionsIsAFollowUpThatReopens(t *testing.T) {
 	})
 	setAgentEnv(t, server.URL)
 
-	out, err := runCapture(t, "task", "question", "reply", "42", "2", "--body", "Which time zone?", "--option", " UTC ", "--option", "Winnipeg time")
+	out, err := runCapture(t, "task", "question", "reply", "42", "2", "--body", "Which time zone?", "--option", " UTC ", "--option", "Winnipeg time", "--reopen")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestTaskQuestionReplyWithOptionsIsAFollowUpThatReopens(t *testing.T) {
 	if post.method != "POST" || post.path != "/api/v1/tasks/42/questions/2/messages" {
 		t.Fatalf("last request = %#v", post)
 	}
-	if got := canonicalJSON(t, post.payload); got != `{"body":"Which time zone?","options":["UTC","Winnipeg time"]}` {
+	if got := canonicalJSON(t, post.payload); got != `{"body":"Which time zone?","options":["UTC","Winnipeg time"],"reopen":true}` {
 		t.Fatalf("payload = %s", got)
 	}
 	assertContainsAll(t, out, "Follow-up: reopened with options UTC · Winnipeg time\n", "missionbase-agent task questions 42 --wait")
@@ -103,6 +103,54 @@ func TestTaskQuestionReplyWithOptionsOnAnOpenQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertContainsAll(t, out, "Follow-up: options are now Yes · No\n")
+}
+
+func TestTaskQuestionReplyWithOptionsDoesNotSendReopen(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"POST /api/v1/tasks/42/questions/2/messages": fixed(201, `{"question":`+testQuestionQ1Open+`,"task":`+testTaskJSON+`,"message":`+testThreadAgentMsg+`}`),
+	})
+	setAgentEnv(t, server.URL)
+	if _, err := runCapture(t, "task", "question", "reply", "42", "2", "--body", "Narrowed it down.", "--option", "Yes", "--option", "No"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*requests) != 1 {
+		t.Fatalf("requests = %#v", *requests)
+	}
+	if got := canonicalJSON(t, (*requests)[0].payload); got != `{"body":"Narrowed it down.","options":["Yes","No"]}` {
+		t.Fatalf("payload = %s", got)
+	}
+}
+
+func TestTaskQuestionReplyReopenReopensAResolvedThread(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"GET /api/v1/tasks/42/questions":             fixed(200, questionsList(0, testQuestionQ1Done)),
+		"POST /api/v1/tasks/42/questions/2/messages": fixed(201, `{"question":`+testQuestionQ1Open+`,"task":`+testTaskJSON+`,"message":`+testThreadAgentMsg+`}`),
+	})
+	setAgentEnv(t, server.URL)
+	out, err := runCapture(t, "task", "question", "reply", "42", "2", "--reopen", "--body", "Our messages crossed: UTC breaks the digest.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := (*requests)[len(*requests)-1]
+	if got := canonicalJSON(t, post.payload); got != `{"body":"Our messages crossed: UTC breaks the digest.","reopen":true}` {
+		t.Fatalf("payload = %s", got)
+	}
+	want := "Replied in the thread of question 2 on #42 \"Ship it\"\nReopened the thread\nWait for the owner with: missionbase-agent task questions 42 --wait\n"
+	if out != want {
+		t.Fatalf("output:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestTaskQuestionReplyInAResolvedThreadShowsTheServersHint(t *testing.T) {
+	hint := "This thread is resolved. For news, post an update thread (task post-update). If this message really belongs here (the decision can't stand, or the owner's message crossed with the resolve), reopen it (--reopen)."
+	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
+		"POST /api/v1/tasks/42/questions/2/messages": fixed(422, `{"error":{"code":"validation_error","message":"`+hint+`"}}`),
+	})
+	setAgentEnv(t, server.URL)
+	_, err := runCapture(t, "task", "question", "reply", "42", "2", "--body", "Deployed.")
+	if err == nil || err.Error() != hint+" (HTTP 422 validation_error)" || exitCodeFor(err) != 1 {
+		t.Fatalf("err = %v (exit %d)", err, exitCodeFor(err))
+	}
 }
 
 func TestTaskQuestionReplyJSONIsRaw(t *testing.T) {
@@ -145,6 +193,7 @@ func TestTaskQuestionReplyValidatesBeforeSending(t *testing.T) {
 		{[]string{"task", "question", "reply", "42", "2", "--body", "x", "--option", "a", "--option", long}, "option 2 is 501 characters; at most 500"},
 		{[]string{"task", "question", "reply", "42", "2", "--body", "x", "--option", "a", "--option", "b", "--option", "c", "--option", "d", "--option", "e"}, "at most 4 options (got 5)"},
 		{[]string{"task", "question", "reply", "42", "2", "--body", "x", "--context", "c"}, `unknown task question reply option "--context"`},
+		{[]string{"task", "question", "reply", "42", "2", "--reopen"}, "a message is required: --body-file PATH or --body TEXT"},
 	}
 	for _, tc := range cases {
 		_, err := runCapture(t, tc.args...)
@@ -397,5 +446,132 @@ func TestQuestionsWaitStartChanged(t *testing.T) {
 		if got := start.changed(tc.response); got != tc.want {
 			t.Fatalf("%s: changed = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// ---- task post-update ----
+
+const testUpdateDone = `{"id":1490,"task_id":42,"kind":"update","batch":"u1","position":1,"body":"Deployed: retries capped at 24h","context":null,"options":[],"status":"answered","asked_by":` + testAskedBy + `,"asked_at":"2026-11-14T08:00:00Z","answer_body":null,"answered_by":null,"answered_at":null,"dismissed_by":null,"dismissed_at":null}`
+
+func TestTaskPostUpdatePostsTheUpdate(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"POST /api/v1/tasks/42/updates": fixed(201, `{"update":`+testUpdateDone+`,"task":`+testTaskJSON+`}`),
+	})
+	setAgentEnv(t, server.URL)
+	file := writeTextFile(t, "update.md", "  Live on 337e9902.\n")
+
+	out, err := runCapture(t, "task", "post-update", "42", " Deployed: retries capped at 24h ", "--body-file", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*requests) != 1 {
+		t.Fatalf("requests = %#v", *requests)
+	}
+	req := (*requests)[0]
+	if req.method != "POST" || req.path != "/api/v1/tasks/42/updates" || req.slug != "missionbase-dev" {
+		t.Fatalf("request = %#v", req)
+	}
+	if got := canonicalJSON(t, req.payload); got != `{"body":"Live on 337e9902.","title":"Deployed: retries capped at 24h"}` {
+		t.Fatalf("payload = %s", got)
+	}
+	if want := "Posted update 1490 on #42 \"Ship it\"\n"; out != want {
+		t.Fatalf("output:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+func TestTaskPostUpdateWithoutABodySendsOnlyTheTitle(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"POST /api/v1/tasks/42/updates": fixed(201, `{"update":`+testUpdateDone+`,"task":`+testTaskJSON+`}`),
+	})
+	setAgentEnv(t, server.URL)
+	if _, err := runCapture(t, "task", "post-update", "42", "Deployed"); err != nil {
+		t.Fatal(err)
+	}
+	if got := canonicalJSON(t, (*requests)[0].payload); got != `{"title":"Deployed"}` {
+		t.Fatalf("payload = %s", got)
+	}
+}
+
+func TestTaskPostUpdateJSONIsRaw(t *testing.T) {
+	response := `{"update":` + testUpdateDone + `,"task":` + testTaskJSON + `}`
+	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
+		"POST /api/v1/tasks/42/updates": fixed(201, response),
+	})
+	setAgentEnv(t, server.URL)
+	out, err := runCapture(t, "task", "post-update", "42", "Deployed", "--body", "Live.", "--json")
+	if err != nil || strings.TrimSpace(out) != response {
+		t.Fatalf("out = %q, err = %v", out, err)
+	}
+}
+
+func TestTaskPostUpdateValidatesBeforeSending(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){})
+	setAgentEnv(t, server.URL)
+	blank := writeTextFile(t, "blank.md", " \n")
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"task", "post-update"}, "usage: missionbase-agent task post-update <task-id> TITLE"},
+		{[]string{"task", "post-update", "42"}, "a title is required"},
+		{[]string{"task", "post-update", "42", "Deployed", "now"}, `unexpected argument "now" (quote the title)`},
+		{[]string{"task", "post-update", "x", "Deployed"}, `task id must be a number, got "x"`},
+		{[]string{"task", "post-update", "42", "  "}, "the title can't be blank"},
+		{[]string{"task", "post-update", "42", strings.Repeat("a", 10001)}, "the title is 10001 characters; at most 10000"},
+		{[]string{"task", "post-update", "42", "Deployed", "--body", " "}, "the body can't be blank"},
+		{[]string{"task", "post-update", "42", "Deployed", "--body-file", blank}, "the body can't be blank"},
+		{[]string{"task", "post-update", "42", "Deployed", "--body-file", "/nonexistent/update.md"}, "read body file"},
+		{[]string{"task", "post-update", "42", "Deployed", "--body", "x", "--body-file", blank}, "use either --body-file or --body, not both"},
+		{[]string{"task", "post-update", "42", "Deployed", "--body"}, "--body requires a value"},
+		{[]string{"task", "post-update", "42", "Deployed", "--option", "x"}, `unknown task post-update option "--option"`},
+	}
+	for _, tc := range cases {
+		_, err := runCapture(t, tc.args...)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || exitCodeFor(err) != 1 {
+			t.Fatalf("%q: err = %v (exit %d), want %q", tc.args, err, exitCodeFor(err), tc.want)
+		}
+	}
+	if len(*requests) != 0 {
+		t.Fatalf("invalid input sent requests: %#v", *requests)
+	}
+}
+
+func TestTaskPostUpdateShowsServerErrors(t *testing.T) {
+	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
+		"POST /api/v1/tasks/42/updates": fixed(403, `{"error":{"code":"forbidden","message":"Only the agent running this task can post updates"}}`),
+	})
+	setAgentEnv(t, server.URL)
+	_, err := runCapture(t, "task", "post-update", "42", "Deployed")
+	if err == nil || err.Error() != "Only the agent running this task can post updates (HTTP 403 forbidden)" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestTaskQuestionsShowsUpdatesWithoutOptionsOrAnswer(t *testing.T) {
+	reopened := strings.Replace(strings.Replace(testUpdateDone, `"id":1490`, `"id":1491`, 1), `"status":"answered"`, `"status":"open"`, 1)
+	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
+		"GET /api/v1/tasks/42/questions": fixed(200, questionsList(1,
+			withThread(testUpdateDone, false, testThreadAgentMsg),
+			withThread(reopened, false, testThreadOwnerMsg))),
+	})
+	setAgentEnv(t, server.URL)
+
+	out, err := runCapture(t, "task", "questions", "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `#42: 2 questions, 1 open
+Update posted by Publisher at 2026-11-14T08:00:00Z
+  1. [update, id 1490] Deployed: retries capped at 24h
+     Thread:
+       Publisher at 2026-11-13T06:02:00Z: Yes, Optimus saved it the first time.
+  1. [update · reopened, id 1491] Deployed: retries capped at 24h
+     Thread:
+       John Doe at 2026-11-13T06:00:00Z: Does a 409 mean
+         it was saved?
+     Waiting on you: reply with missionbase-agent task question reply 42 1491 --body-file PATH
+`
+	if out != want {
+		t.Fatalf("output:\n%s\nwant:\n%s", out, want)
 	}
 }

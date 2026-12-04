@@ -4,8 +4,10 @@ package main
 // picks an option (which resolves it), marks it resolved, or replies in it;
 // their replies are typed into the agent's terminal by the Herdr bridge. The
 // agent answers with task question reply (with --option for a follow-up that
-// gives new options and reopens it) and records what a conversation decided
-// with task question resolve. See README "Question threads".
+// gives new options) and records what a conversation decided with task
+// question resolve. A resolved thread stays closed (#728): news goes in a new
+// update thread (task post-update), and task question reply --reopen posts in
+// a resolved thread anyway and reopens it. See README "Question threads".
 
 import (
 	"encoding/json"
@@ -16,19 +18,30 @@ import (
 	"unicode/utf8"
 )
 
-const maxQuestionOptionLength = 500
+const (
+	maxQuestionOptionLength = 500
+	maxUpdateTitleLength    = 10000
+)
 
-const taskQuestionUsage = `usage: missionbase-agent task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--json]
+const taskQuestionUsage = `usage: missionbase-agent task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--reopen] [--json]
        missionbase-agent task question resolve <task-id> <question-id> --decision TEXT [--json]`
 
-const taskQuestionReplyUsage = `usage: missionbase-agent task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--json]
+const taskQuestionReplyUsage = `usage: missionbase-agent task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--reopen] [--json]
   Replies in the question's thread (Markdown). --option is repeatable (1 to 4, each at most 500 characters):
-  it makes the reply a follow-up whose options replace the question's and reopen it if it was resolved.
-  Without --option a resolved question stays resolved.`
+  it makes the reply a follow-up whose options replace the question's.
+  A resolved thread stays closed: post news as a new update thread (missionbase-agent task post-update).
+  --reopen posts in a resolved thread anyway and reopens it: only when the message belongs there (the
+  owner's message crossed with the resolve, the decision can't stand, or it was recorded wrongly).`
 
 const taskQuestionResolveUsage = `usage: missionbase-agent task question resolve <task-id> <question-id> --decision TEXT [--json]
   Resolves the question's thread with what the conversation decided; the decision is recorded as its
   answer ("in the thread").`
+
+const taskPostUpdateUsage = `usage: missionbase-agent task post-update <task-id> TITLE [--body-file PATH | --body TEXT] [--json]
+  Posts news for the owner (deployed, blocked, done) as a new update thread on the task, instead of in a
+  resolved question's thread. TITLE is its headline (at most 10,000 characters); the body (Markdown) is
+  its first message and defaults to the title. It starts resolved; if the owner replies in it, their
+  message is typed into your terminal and you answer with task question reply.`
 
 // threadMessage is one message in a question's thread, oldest first.
 type threadMessage struct {
@@ -78,7 +91,7 @@ func questionThreadPath(positional []string, usage, suffix string) (path string,
 func taskQuestionReply(args []string) error {
 	var positional, options []string
 	var body *string
-	bodyFrom, jsonOut := "", false
+	bodyFrom, jsonOut, reopen := "", false, false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--body-file", "--body", "--option":
@@ -106,6 +119,8 @@ func taskQuestionReply(args []string) error {
 				}
 				body, bodyFrom = &value, flag
 			}
+		case "--reopen":
+			reopen = true
 		case "--json":
 			jsonOut = true
 		case "--help", "-h":
@@ -137,10 +152,15 @@ func taskQuestionReply(args []string) error {
 	}
 
 	payload := map[string]any{"body": text}
-	wasResolved := false
 	if len(options) > 0 {
 		payload["options"] = options
-		// Only to say whether the follow-up reopened the question; the reply goes out either way.
+	}
+	if reopen {
+		payload["reopen"] = true
+	}
+	wasResolved := false
+	if reopen {
+		// Only to say whether --reopen reopened the question; the reply goes out either way.
 		listPath, _ := taskPath(taskID, "/questions")
 		if _, listed, err := fetchQuestions(listPath); err == nil {
 			for _, q := range listed.Questions {
@@ -166,12 +186,15 @@ func taskQuestionReply(args []string) error {
 		return fmt.Errorf("unexpected task question reply response: %w", err)
 	}
 	fmt.Printf("Replied in the thread of question %d on #%d %q\n", qid, result.Task.ID, result.Task.Title)
+	reopened := wasResolved && result.Question.Status == "open"
 	if len(options) > 0 {
 		label := "Follow-up: options are now "
-		if wasResolved && result.Question.Status == "open" {
+		if reopened {
 			label = "Follow-up: reopened with options "
 		}
 		fmt.Println(label + strings.Join(result.Question.Options, " · "))
+	} else if reopened {
+		fmt.Println("Reopened the thread")
 	}
 	if result.Question.Status == "open" {
 		fmt.Printf("Wait for the owner with: missionbase-agent task questions %s --wait\n", taskID)
@@ -262,6 +285,94 @@ func taskQuestionResolve(args []string) error {
 	} else {
 		fmt.Printf("%s still open\n", plural(result.OpenRemaining, "question"))
 	}
+	return nil
+}
+
+// taskPostUpdate posts an update thread (#728): news for the owner that
+// starts resolved, so it doesn't reopen a question that was settled.
+func taskPostUpdate(args []string) error {
+	var positional []string
+	var body *string
+	bodyFrom, jsonOut := "", false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--body-file", "--body":
+			if i+1 >= len(args) {
+				return fmt.Errorf("%s requires a value\n%s", args[i], taskPostUpdateUsage)
+			}
+			flag, value := args[i], args[i+1]
+			i++
+			if body != nil {
+				if bodyFrom != flag {
+					return fmt.Errorf("use either --body-file or --body, not both")
+				}
+				return fmt.Errorf("%s can be given only once", flag)
+			}
+			if flag == "--body-file" {
+				text, err := readBodyFile(value)
+				if err != nil {
+					return err
+				}
+				value = text
+			}
+			body, bodyFrom = &value, flag
+		case "--json":
+			jsonOut = true
+		case "--help", "-h":
+			fmt.Println(taskPostUpdateUsage)
+			return nil
+		default:
+			if strings.HasPrefix(args[i], "-") {
+				return fmt.Errorf("unknown task post-update option %q\n%s", args[i], taskPostUpdateUsage)
+			}
+			positional = append(positional, args[i])
+		}
+	}
+	if len(positional) == 0 {
+		return fmt.Errorf("%s", taskPostUpdateUsage)
+	}
+	if len(positional) == 1 {
+		return fmt.Errorf("a title is required\n%s", taskPostUpdateUsage)
+	}
+	if len(positional) > 2 {
+		return fmt.Errorf("unexpected argument %q (quote the title)\n%s", positional[2], taskPostUpdateUsage)
+	}
+	path, err := taskPath(positional[0], "/updates")
+	if err != nil {
+		return err
+	}
+	title := strings.TrimSpace(normalizeAgentAuthoredBody(positional[1]))
+	if title == "" {
+		return fmt.Errorf("the title can't be blank")
+	}
+	if n := utf8.RuneCountInString(title); n > maxUpdateTitleLength {
+		return fmt.Errorf("the title is %d characters; at most %d", n, maxUpdateTitleLength)
+	}
+	payload := map[string]any{"title": title}
+	if body != nil {
+		text := strings.TrimSpace(normalizeAgentAuthoredBody(*body))
+		if text == "" {
+			return fmt.Errorf("the body can't be blank (leave it out to use the title)")
+		}
+		payload["body"] = text
+	}
+
+	response, err := agentDo(http.MethodPost, path, payload)
+	if err != nil {
+		return err
+	}
+	if jsonOut {
+		fmt.Println(string(response))
+		return nil
+	}
+	var result struct {
+		Update taskQuestion `json:"update"`
+		Task   workTask     `json:"task"`
+	}
+	if err := json.Unmarshal(response, &result); err != nil {
+		return fmt.Errorf("unexpected task post-update response: %w", err)
+	}
+	fmt.Printf("Posted update %d on #%d %q\n", result.Update.ID, result.Task.ID, result.Task.Title)
 	return nil
 }
 
