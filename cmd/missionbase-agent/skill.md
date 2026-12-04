@@ -120,19 +120,27 @@ task's status.
 ```sh
 {{cli}} task ask <id> "Question?" --context TEXT --option "Yes" --option "No"
 {{cli}} task ask <id> --file questions.json         # 1-5 questions at once
-{{cli}} task questions <id> --wait                 # run it in the background
+{{cli}} task questions <id>                        # the questions, answers and threads
 ```
 
 - `--file` is a JSON array: `[{"body": "...", "context": "...", "options": ["..."]}]`.
 - Each entry is exactly one question the owner can answer on its own, never a
   list and never "see the description". Give short context and up to 4 options
   that are complete answers.
-- Wait with `{{cli}} task questions <id> --wait` in the background: it exits
-  0 as soon as something happens for you (a question is answered, resolved or
-  dismissed, or the owner replies in a question's thread) and prints those
-  questions with their threads (`{{cli}} task questions <id> --wait --timeout 30m`
-  exits 6 if nothing happened). If questions are still open, deal with what
-  changed and wait again. Post the decisions as a task message and act on them.
+- **Wait in your terminal.** On a task you started with `task start --terminal`,
+  the owner's picks and thread replies are typed into that terminal. Don't also
+  run `task questions --wait`: reading the questions marks the replies
+  delivered, so they aren't typed. Post the decisions as a task message and act
+  on them.
+- A reply typed in an open question's thread, instead of a picked option, is an
+  answer too. The question stays open and its thread is waiting on you (it
+  leaves the owner's Inbox), so answer in that thread.
+- With no terminal on the task, wait with `{{cli}} task questions <id> --wait`
+  in the background: it exits 0 as soon as something happens for you (a
+  question is answered, resolved or dismissed, or the owner replies in a
+  question's thread) and prints those questions with their threads, which you
+  read in full (`--timeout 30m` exits 6 if nothing happened). If questions are
+  still open, deal with what changed and wait again.
 - Answers can include images: `task questions` saves them and prints their
   paths. Open each one before acting. Additional notes printed under an answer
   apply to the whole set of answers.
