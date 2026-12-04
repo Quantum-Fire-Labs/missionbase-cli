@@ -335,7 +335,12 @@ func taskAsk(args []string) error {
 	if link := taskPageURL(result.Task.ID); link != "" {
 		fmt.Println(link)
 	}
-	fmt.Printf("Wait for answers with: missionbase-agent task questions %d --wait\n", result.Task.ID)
+	// Answers on a task whose run records a terminal are typed into it; --wait would take them from it (#758).
+	if running := result.Task.Running; running != nil && !running.Stale && running.Terminal != "" {
+		fmt.Printf("The owner's answers are typed into %s, the terminal this task's run records: wait for them there, not with --wait.\n", running.Terminal)
+	} else {
+		fmt.Printf("Wait for answers with: missionbase-agent task questions %d --wait\n", result.Task.ID)
+	}
 	return nil
 }
 
