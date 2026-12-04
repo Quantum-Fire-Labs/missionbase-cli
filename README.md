@@ -250,6 +250,8 @@ https://dash.missionbase.app/tasks/42
 Wait for answers with: missionbase-agent task questions 42 --wait
 ```
 
+On a task whose run records a terminal (`task start --terminal`), the last line instead says the owner's answers are typed into that terminal. Wait there: reading the questions (`task questions`, `--wait`) marks their replies delivered, so they aren't typed into it.
+
 `--json` prints the server's response (`batch`, `questions`, `task`). The CLI checks the counts, blank bodies and options before sending. The server's 422 errors are shown with their per-question details (indexes are 0-based):
 
 ```text
@@ -293,7 +295,7 @@ Asked by Publisher at 2026-11-13T05:12:40Z
 
 Each question in the API carries `answer_attachments: [{"filename", "content_type", "byte_size", "url"}]`. With `--json`, `task questions` adds `local_path` to each saved image (or `download_error` when it couldn't be saved).
 
-`task questions --wait` polls every 20 seconds until something happens for the agent: fewer questions are open (`open_count` drops), any question's status changes (answered, dismissed, or reopened), or `owner_replied_at` changes from what it was when the wait started (the owner replied in a [question thread](#question-threads)). It then prints the questions that were open when it started, plus any that changed since, with their threads. If none were open (the owner answered before the first poll), it prints the latest ask. It exits 0 then; when questions are still open it ends with "N questions still open; wait again with: …". The agent asking more questions meanwhile doesn't end the wait. `--timeout` takes a duration (`90s`, `10m`, `1h`) or a number of seconds; without it, it waits indefinitely. On timeout it exits 6 (with `--json`, after printing the last response). Network errors, HTTP 429 and 5xx responses are retried on the next poll; other API errors stop it with exit 1. A manual status change also dismisses open questions, so `--wait` finishes then too: check each question's status.
+`task questions --wait` polls every 20 seconds until something happens for the agent: fewer questions are open (`open_count` drops), any question's status changes (answered, dismissed, or reopened), or `owner_replied_at` changes from what it was when the wait started (the owner replied in a [question thread](#question-threads)). It then prints the questions that were open when it started, plus any that changed since, with their threads. If none were open (the owner answered before the first poll), it prints the latest ask. It exits 0 then. When questions are still open, it ends with "N questions still open; wait again with: …", or, when the task's run records a terminal, says the replies are typed into that terminal and to wait there (it asks `GET /api/v1/tasks/:id` for the run). `--wait` is for tasks with no terminal on the run. The agent asking more questions meanwhile doesn't end the wait. `--timeout` takes a duration (`90s`, `10m`, `1h`) or a number of seconds; without it, it waits indefinitely. On timeout it exits 6 (with `--json`, after printing the last response). Network errors, HTTP 429 and 5xx responses are retried on the next poll; other API errors stop it with exit 1. A manual status change also dismisses open questions, so `--wait` finishes then too: check each question's status.
 
 `task show` prints the task detail JSON, which includes every question in `questions.items`.
 

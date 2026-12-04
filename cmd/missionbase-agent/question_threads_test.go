@@ -331,6 +331,7 @@ func TestTaskQuestionsWaitReturnsWhenTheOwnerRepliesInAThread(t *testing.T) {
 	shortPolls(t)
 	polls := 0
 	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"GET /api/v1/tasks/42": taskNotRunning,
 		"GET /api/v1/tasks/42/questions": func(*http.Request) (int, string) {
 			polls++
 			switch polls {
@@ -347,8 +348,8 @@ func TestTaskQuestionsWaitReturnsWhenTheOwnerRepliesInAThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(*requests) != 3 {
-		t.Fatalf("polls = %d, want 3", len(*requests))
+	if len(*requests) != 4 { // 3 polls, then the task, for the still-open hint
+		t.Fatalf("requests = %d, want 4", len(*requests))
 	}
 	assertContainsAll(t, out,
 		"#42: 2 questions, 2 open\n",
@@ -366,6 +367,7 @@ func TestTaskQuestionsWaitReturnsWhenOneOfSeveralIsAnswered(t *testing.T) {
 	shortPolls(t)
 	polls := 0
 	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
+		"GET /api/v1/tasks/42": taskNotRunning,
 		"GET /api/v1/tasks/42/questions": func(*http.Request) (int, string) {
 			polls++
 			if polls == 1 {
@@ -383,12 +385,44 @@ func TestTaskQuestionsWaitReturnsWhenOneOfSeveralIsAnswered(t *testing.T) {
 	assertContainsAll(t, out, "#42: 2 questions, 1 open\n", "[answered, id 2]", "[open, id 3]", "1 question still open; wait again with")
 }
 
+// The still-open hint (#758): a task whose run records a terminal gets its replies typed there, and
+// reading them with --wait takes them from it, so the hint says to wait there instead.
+func TestTaskQuestionsWaitPointsToTheRunsTerminalWhileQuestionsStayOpen(t *testing.T) {
+	shortPolls(t)
+	polls := 0
+	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
+		"GET /api/v1/tasks/42": func(*http.Request) (int, string) {
+			return 200, `{"id":42,"running":{"agent":{"slug":"claude"},"machine_id":"m","machine_name":"omarchy-m3","terminal":"t1yx","since":"2026-12-04T06:10:12Z","stale":false}}`
+		},
+		"GET /api/v1/tasks/42/questions": func(*http.Request) (int, string) {
+			polls++
+			if polls == 1 {
+				return 200, questionsList(2, testQuestionQ1Open, testQuestionQ2Open)
+			}
+			return 200, questionsList(1, testQuestionQ1Done, testQuestionQ2Open)
+		},
+	})
+	setAgentEnv(t, server.URL)
+
+	out, err := runCapture(t, "task", "questions", "42", "--wait", "--timeout", "10s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContainsAll(t, out, "1 question still open. The owner's replies are typed into t1yx, the terminal this task's run records: wait for them there, not with --wait")
+	if strings.Contains(out, "wait again with") {
+		t.Fatalf("told an agent with a terminal to wait again:\n%s", out)
+	}
+}
+
+func taskNotRunning(*http.Request) (int, string) { return 200, `{"id":42,"running":null}` }
+
 // A follow-up the owner reopens (answered → open) is a status change, even
 // though more questions are open than before.
 func TestTaskQuestionsWaitReturnsWhenAResolvedQuestionReopens(t *testing.T) {
 	shortPolls(t)
 	polls := 0
 	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
+		"GET /api/v1/tasks/42": taskNotRunning,
 		"GET /api/v1/tasks/42/questions": func(*http.Request) (int, string) {
 			polls++
 			if polls == 1 {

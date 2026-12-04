@@ -4216,7 +4216,9 @@ Agent work (text output by default; --json for scripts and the Herdr panel):
                                       Poll every 20s until something happens for you: a question is answered,
                                       resolved or dismissed, or the owner replies in a question's thread;
                                       then print those questions with their threads
-                                      (exit 6 on timeout; DURATION like 90s, 10m, 1h or seconds)
+                                      (exit 6 on timeout; DURATION like 90s, 10m, 1h or seconds).
+                                      For a task with no terminal on its run: with task start --terminal the
+                                      owner's replies are typed into it, and reading them here takes them from it
   task answer <task-id> <question-id> "answer" [--option N] [--source TEXT] [--json]
   task answer <task-id> --file PATH [--source TEXT] [--json]
                                       Record answers the owner gave elsewhere, in their words
