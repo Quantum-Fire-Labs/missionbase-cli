@@ -162,12 +162,24 @@ Missionbase task <id> (…) question <question-id> ("…") reply: <Name>: "…".
 - A follow-up related to an existing question goes in its thread with new
   options, not a new `task ask`:
   `{{cli}} task question reply <id> <question-id> --body-file PATH --option "A" --option "B"`.
-  The options (1-4) replace the question's and reopen it if it was resolved.
-  A reply without options leaves a resolved question resolved.
+  The options (1-4) replace the question's. This is for an open question.
 - When a conversation settles the question, record the decision:
   `{{cli}} task question resolve <id> <question-id> --decision TEXT`. It's
   recorded as the answer, "in the thread". If the owner picked an option or
   marked it resolved, it's already resolved: don't resolve it again.
+- A resolved thread stays closed. Act on the decision, and post news (it's
+  deployed, it's blocked, it's done) as a new update thread, not in the
+  resolved question's thread:
+  `{{cli}} task post-update <id> "Deployed: …" --body-file PATH` (the body is
+  optional; it defaults to the title). It starts resolved; if the owner
+  replies in it, their message is typed into your terminal like any thread
+  reply and you answer with `task question reply`. `task questions` shows
+  updates as `[update, id N]` (`[update · reopened, id N]` once the owner
+  replies).
+- Post in a resolved thread only when the message really belongs there: the
+  owner's message crossed with the resolve, the decision can't stand, or it was
+  recorded wrongly. Add `--reopen` to `task question reply`, which reopens the
+  thread; without it the reply is refused.
 
 ## Messages
 

@@ -77,6 +77,26 @@ type taskQuestion struct {
 	// the next word (nil from servers without threads).
 	Thread         []threadMessage `json:"thread"`
 	WaitingOnOwner *bool           `json:"waiting_on_owner"`
+	// "question", or "update" for an update thread the agent posted (#728):
+	// no options, resolved ("answered") unless the owner replied in it.
+	Kind string `json:"kind"`
+}
+
+func (q taskQuestion) isUpdate() bool { return q.Kind == "update" }
+
+// statusLabel is the status shown in brackets: an update reads "update",
+// with "reopened" (open) or "dismissed" after it.
+func (q taskQuestion) statusLabel() string {
+	if !q.isUpdate() {
+		return q.Status
+	}
+	switch q.Status {
+	case "open":
+		return "update · reopened"
+	case "dismissed":
+		return "update · dismissed"
+	}
+	return "update"
 }
 
 // questionInput is one question as sent to POST /api/v1/tasks/:id/questions
@@ -111,6 +131,7 @@ func indentBlock(text, indent string) string {
 
 // printQuestion prints one question as "N. [status] body" plus its context,
 // options, the answer or dismissal, and any additional notes sent with it.
+// An update thread shows as "[update, id N]" with its thread only.
 func printQuestion(q taskQuestion, indent string, showStatus bool) {
 	number := strconv.Itoa(q.Position) + ". "
 	if q.Position == 0 {
@@ -118,17 +139,20 @@ func printQuestion(q taskQuestion, indent string, showStatus bool) {
 	}
 	head := indent + number
 	if showStatus {
-		head += "[" + q.Status + ", id " + strconv.FormatInt(q.ID, 10) + "] "
+		head += "[" + q.statusLabel() + ", id " + strconv.FormatInt(q.ID, 10) + "] "
 	}
 	inner := indent + strings.Repeat(" ", len(number))
 	fmt.Println(head + indentBlock(q.Body, inner))
 	if q.Context != nil && strings.TrimSpace(*q.Context) != "" {
 		fmt.Println(inner + "Context: " + indentBlock(*q.Context, inner+"  "))
 	}
-	if len(q.Options) > 0 {
+	if len(q.Options) > 0 && !q.isUpdate() {
 		fmt.Println(inner + "Options: " + strings.Join(q.Options, " · "))
 	}
 	printThread(q, inner, showStatus)
+	if q.isUpdate() {
+		return
+	}
 	switch q.Status {
 	case "answered":
 		label := "Answer"
@@ -188,6 +212,9 @@ func printQuestionList(questions []taskQuestion) {
 		if q.Batch != batch {
 			batch = q.Batch
 			head := "Asked"
+			if q.isUpdate() {
+				head = "Update posted"
+			}
 			if who := q.AskedBy.display(); who != "" {
 				head += " by " + who
 			}
