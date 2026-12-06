@@ -6,7 +6,7 @@ import (
 )
 
 func TestKeysFollowTheFlow(t *testing.T) {
-	want := "backlog todo planning in_progress review ready_to_deploy deployed done not_doing"
+	want := "triage backlog todo blocked planning in_progress review ready_to_deploy deployed done not_doing"
 	if got := strings.Join(Keys, " "); got != want {
 		t.Fatalf("Keys = %q, want %q", got, want)
 	}
@@ -37,7 +37,7 @@ func TestRemovedIDFlagPointsToStatusKeys(t *testing.T) {
 	if !strings.Contains(plural, "use --status KEY[,KEY] or --status-category open|done|canceled") {
 		t.Fatalf("plural = %q", plural)
 	}
-	if !strings.Contains(plural, "backlog, todo, planning, in_progress, review, ready_to_deploy, deployed, done, not_doing") {
+	if !strings.Contains(plural, "triage, backlog, todo, blocked, planning, in_progress, review, ready_to_deploy, deployed, done, not_doing") {
 		t.Fatalf("plural = %q, want the fixed keys", plural)
 	}
 }

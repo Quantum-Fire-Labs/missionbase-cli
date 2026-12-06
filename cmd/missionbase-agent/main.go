@@ -2545,6 +2545,10 @@ func task(args []string) error {
 		return taskUnassign(args[1:])
 	case "status":
 		return taskStatus(args[1:])
+	case "block":
+		return taskBlock(args[1:])
+	case "unblock":
+		return taskUnblock(args[1:])
 	case "move", "project":
 		return taskMove(args[1:])
 	case "review":
@@ -2611,7 +2615,7 @@ func task(args []string) error {
 var alwaysJSONTaskCommands = map[string]bool{
 	"show": true, "get": true, "create": true,
 	"message": true, "create-message": true, "comment": true, "create-comment": true, "reply": true,
-	"update": true, "edit": true, "assign": true, "unassign": true, "status": true,
+	"update": true, "edit": true, "assign": true, "unassign": true, "status": true, "block": true, "unblock": true,
 	"move": true, "project": true, "review": true,
 	"messages": true, "comments": true, "participants": true,
 }
@@ -2907,9 +2911,10 @@ func taskMessage(args []string) error {
 }
 
 const taskStatusUsage = `usage: missionbase-agent task status <task-id> <status> [--session | --questions]
-  status is a key: backlog, todo, planning, in_progress, review, ready_to_deploy, deployed, done, not_doing.
-  The task's project flow decides which are allowed (simple: backlog, todo, planning, in_progress, done,
-  not_doing; software: all of them); ` + "`missionbase-agent projects task-statuses <project-id>`" + ` lists them.`
+  status is a key: triage, backlog, todo, blocked, planning, in_progress, review, ready_to_deploy, deployed,
+  done, not_doing. The task's project flow decides which are allowed (simple: backlog, todo, planning,
+  in_progress, done, not_doing; software: all of them); ` + "`missionbase-agent projects task-statuses <project-id>`" + ` lists them.
+  To block a task on other tasks or a note, use task block.`
 
 // taskStatus sets a task's status by key. Agents may set any status in the
 // project's flow (#709); the server checks it against the flow.
@@ -2928,6 +2933,88 @@ func taskStatus(args []string) error {
 		return err
 	}
 	return apiPatch("/api/v1/tasks/"+url.PathEscape(taskID), body)
+}
+
+const taskBlockUsage = `usage: missionbase-agent task block <task-id> [--by TASK-ID ...] [--note TEXT]
+  Blocks a task (software flow) on other tasks (--by, repeatable; 12 or #12), a note for something outside
+  Missionbase (--note), or both. It goes back to where it was (todo if it hadn't started) once every task it
+  waits on is done, deployed or not_doing. On a blocked task it adds tasks and replaces the note; --note ""
+  clears it. task unblock <task-id> moves it back now.`
+
+// taskBlock blocks a task on other tasks, a note, or both (#778): POST /api/v1/tasks/:id/block.
+func taskBlock(args []string) error {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Println(taskBlockUsage)
+		return nil
+	}
+	taskID, payload, err := blockArgs(args)
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return apiPost("/api/v1/tasks/"+url.PathEscape(taskID)+"/block", body)
+}
+
+// blockArgs parses task block's arguments into the task id and the request payload: blocked_by (task ids,
+// without "#") and note (sent only when --note is given, so an empty one clears it).
+func blockArgs(args []string) (string, map[string]any, error) {
+	var taskID string
+	blockers := []string{}
+	payload := map[string]any{}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch arg {
+		case "--by", "--note":
+			if i+1 >= len(args) {
+				return "", nil, fmt.Errorf("%s needs a value\n%s", arg, taskBlockUsage)
+			}
+			i++
+			if arg == "--note" {
+				payload["note"] = args[i]
+				continue
+			}
+			for _, id := range strings.Split(args[i], ",") {
+				id = strings.TrimPrefix(strings.TrimSpace(id), "#")
+				if id == "" {
+					continue
+				}
+				if _, err := strconv.ParseInt(id, 10, 64); err != nil {
+					return "", nil, fmt.Errorf("--by takes task ids, like 12 or #12, not %q", args[i])
+				}
+				blockers = append(blockers, id)
+			}
+		default:
+			if strings.HasPrefix(arg, "--") {
+				return "", nil, fmt.Errorf("unknown task block option %q\n%s", arg, taskBlockUsage)
+			}
+			if taskID != "" {
+				return "", nil, fmt.Errorf("%s", taskBlockUsage)
+			}
+			taskID = strings.TrimPrefix(arg, "#")
+		}
+	}
+	if taskID == "" {
+		return "", nil, fmt.Errorf("%s", taskBlockUsage)
+	}
+	if len(blockers) == 0 {
+		if _, ok := payload["note"]; !ok {
+			return "", nil, fmt.Errorf("say what it waits on: --by TASK-ID, --note TEXT, or both\n%s", taskBlockUsage)
+		}
+	} else {
+		payload["blocked_by"] = blockers
+	}
+	return taskID, payload, nil
+}
+
+// taskUnblock moves a blocked task back now (#778): DELETE /api/v1/tasks/:id/block.
+func taskUnblock(args []string) error {
+	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+		return fmt.Errorf("usage: missionbase-agent task unblock <task-id>")
+	}
+	return apiDelete("/api/v1/tasks/" + url.PathEscape(strings.TrimPrefix(args[0], "#")) + "/block")
 }
 
 func taskMove(args []string) error {
@@ -4167,12 +4254,17 @@ Commands:
   task message <task-id> --body-file PATH
       [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]
                                       Post a Markdown-capable message to a task discussion
-  task status <task-id> <status>      Set status by key: backlog, todo, planning, in_progress, review,
-                                      ready_to_deploy, deployed, done, not_doing. The project's flow decides
-                                      which are allowed (simple: backlog, todo, planning, in_progress, done,
-                                      not_doing; software: all); projects task-statuses <project-id> lists them.
+  task status <task-id> <status>      Set status by key: triage, backlog, todo, blocked, planning, in_progress,
+                                      review, ready_to_deploy, deployed, done, not_doing. The project's flow
+                                      decides which are allowed (simple: backlog, todo, planning, in_progress,
+                                      done, not_doing; software: all); projects task-statuses <project-id> lists them.
                                       todo --session: to be planned one-on-one with the owner in a Herdr tab
                                       (no Questions); --questions: through Questions (the default). Also planning
+  task block <task-id> [--by TASK-ID ...] [--note TEXT]
+                                      Block a task (software flow) on other tasks, a note, or both. It goes back
+                                      to where it was once every task it waits on is done, deployed or not_doing.
+                                      On a blocked task it adds tasks and replaces the note (--note "" clears it)
+  task unblock <task-id>              Move a blocked task back now: where it was, or todo if it hadn't started
   task move <task-id> --project PROJECT_ID
                                       Move a task to another accessible project
   task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH)

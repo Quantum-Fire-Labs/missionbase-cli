@@ -1,5 +1,5 @@
 // Package statuses holds Missionbase's fixed task status keys and the flows
-// that use them (#709). There is one list of nine keys; each project picks a
+// that use them (#709). There is one list of eleven keys; each project picks a
 // flow, which decides the statuses its tasks may take. There are no
 // per-project status ids.
 //
@@ -8,7 +8,11 @@
 // next hands these out and task start moves them to planning), planning
 // (being planned with its owner, not built: the agent asks questions and
 // writes the plan into the task) and in_progress (being built, once the owner
-// approves the plan). Software projects then add review (finished and
+// approves the plan). Software projects add triage before backlog (where
+// their new tasks land, waiting for a decision: todo, backlog or not_doing)
+// and blocked after todo (waiting on other tasks or something outside
+// Missionbase: `task block`; it goes back to where it was once every task it
+// waits on is done, deployed or not_doing) (#778), then review (finished and
 // verified, waiting for the owner to look at what `task review` listed),
 // ready_to_deploy (the owner moved it here, or told the agent to: merge it
 // into master and deploy it) and deployed (live). done closes the task;
@@ -17,7 +21,7 @@
 // Flows, set per project with `projects update <id> --flow simple|software`:
 //   - simple (the default, and for tasks with no project): backlog, todo,
 //     planning, in_progress, done, not_doing
-//   - software: all nine keys
+//   - software: all eleven keys
 //
 // Agents may set any status in the project's flow; the server checks the key
 // against the flow and refuses one the project doesn't use. `task review`
@@ -46,7 +50,7 @@ import (
 
 // Keys are the task status keys, in display order. A project's flow uses all
 // of them (software) or a subset (simple: see SimpleKeys).
-var Keys = []string{"backlog", "todo", "planning", "in_progress", "review", "ready_to_deploy", "deployed", "done", "not_doing"}
+var Keys = []string{"triage", "backlog", "todo", "blocked", "planning", "in_progress", "review", "ready_to_deploy", "deployed", "done", "not_doing"}
 
 // SimpleKeys are the statuses of the simple flow, the default.
 var SimpleKeys = []string{"backlog", "todo", "planning", "in_progress", "done", "not_doing"}
