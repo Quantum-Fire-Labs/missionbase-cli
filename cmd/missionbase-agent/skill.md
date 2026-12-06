@@ -286,6 +286,8 @@ run `task start <id> --terminal <its address>`.
   task that moves to To Do that day. `task create` also takes `--deadline`,
   `--recurring`, `--assign-agent` and `--attach`:
   `{{cli}} task create --title "..." --deadline YYYY-MM-DD --recurring weekly --assign-agent SLUG --attach PATH`.
+- `{{cli}} task create --title "..." --parent <task-id> --assign-agent SLUG` makes
+  a subtask of that task, in its project. Subtasks are one level deep.
 - `{{cli}} task update <id> --title "..." --body-file PATH --deadline YYYY-MM-DD`
   changes a task's title, description and dates.
 - `{{cli}} task stop <id>` clears where your work runs and keeps you assigned.
