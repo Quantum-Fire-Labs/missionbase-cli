@@ -970,7 +970,7 @@ func TestTaskStatusHelpListsKeysAndTheFlow(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	for _, want := range []string{"backlog, todo, planning, in_progress, review, ready_to_deploy, deployed, done, not_doing", "project flow decides", "missionbase projects task-statuses <project-id>"} {
+	for _, want := range []string{"triage, backlog, todo, blocked, planning, in_progress, review, ready_to_deploy, deployed,\n  done, not_doing", "project flow decides", "missionbase projects task-statuses <project-id>"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("task status --help missing %q:\n%s", want, out)
 		}
