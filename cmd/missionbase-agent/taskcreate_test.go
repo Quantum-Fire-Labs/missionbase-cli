@@ -383,3 +383,38 @@ func TestTaskCreateHelpShowsStartAndProjectResolution(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskCreateParentMakesASubtaskInTheParentsProject(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"POST /api/v1/tasks": fixed(201, testCreatedTaskJSON),
+	})
+	setAgentEnv(t, server.URL)
+	t.Chdir(t.TempDir()) // no linked project here: the server takes the parent's
+
+	if _, err := runCapture(t, "task", "create", "--title", "Write the copy", "--parent", "#412", "--assign-agent", "gemini"); err != nil {
+		t.Fatal(err)
+	}
+	payload := (*requests)[0].payload
+	if payload["parent_task_id"] != "412" || payload["assign_to_agent_slug"] != "gemini" {
+		t.Fatalf("payload = %#v, want parent_task_id 412", payload)
+	}
+	if _, ok := payload["project_id"]; ok {
+		t.Fatalf("payload = %#v, a subtask without --project sends no project_id", payload)
+	}
+
+	if _, err := runCapture(t, "task", "create", "--title", "Elsewhere", "--parent", "412", "--project", "5"); err != nil {
+		t.Fatal(err)
+	}
+	if payload := (*requests)[1].payload; payload["project_id"] != "5" || payload["parent_task_id"] != "412" {
+		t.Fatalf("payload = %#v, want --project sent with the parent", payload)
+	}
+}
+
+func TestTaskCreateParentRefusesAnythingButATaskID(t *testing.T) {
+	for _, value := range []string{"", "abc", "#", "12a"} {
+		_, err := runCapture(t, "task", "create", "--title", "x", "--parent", value, "--project", "5")
+		if err == nil || !strings.Contains(err.Error(), "--parent") {
+			t.Fatalf("--parent %q: err = %v, want a --parent error", value, err)
+		}
+	}
+}

@@ -3191,7 +3191,7 @@ func normalizeReviewItems(items []reviewItem) error {
 	return nil
 }
 
-const taskCreateUsage = `usage: missionbase-agent task create --title TITLE [--project ID | --cwd DIR] [--status KEY] [--deadline YYYY-MM-DD] [--start-on YYYY-MM-DD] [--recurring daily|weekdays|weekly|bi_weekly|monthly] [--assign-agent slug | --assign-user ID|@mention] [--body-file PATH] [--participant-user ID|@mention] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] [--json]
+const taskCreateUsage = `usage: missionbase-agent task create --title TITLE [--project ID | --cwd DIR] [--parent TASK-ID] [--status KEY] [--deadline YYYY-MM-DD] [--start-on YYYY-MM-DD] [--recurring daily|weekdays|weekly|bi_weekly|monthly] [--assign-agent slug | --assign-user ID|@mention] [--body-file PATH] [--participant-user ID|@mention] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] [--json]
        missionbase-agent task create --title TITLE ... --start [--terminal [machine/]tN] [--force] [--json]`
 
 func taskCreate(args []string) error {
@@ -3279,6 +3279,17 @@ func taskCreate(args []string) error {
 			}
 			payload["status"] = status // the server validates the key
 			i++
+		case "--parent":
+			// A subtask (one level deep) in its parent's project.
+			if i+1 >= len(args) {
+				return fmt.Errorf("--parent requires a task id")
+			}
+			parent := strings.TrimPrefix(strings.TrimSpace(args[i+1]), "#")
+			if parent == "" || strings.Trim(parent, "0123456789") != "" {
+				return fmt.Errorf("--parent must be a task id, like 412 or #412")
+			}
+			payload["parent_task_id"] = parent
+			i++
 		case "--assign-agent":
 			if i+1 >= len(args) {
 				return fmt.Errorf("--assign-agent requires a value")
@@ -3346,14 +3357,18 @@ func taskCreate(args []string) error {
 	if err := pf.validate(); err != nil {
 		return err
 	}
-	project, ok, err := resolveProject(pf.project, pf.cwd)
-	if err != nil {
-		return err
+	// A subtask goes in its parent's project (the server sets it), unless --project names one.
+	var err error
+	if payload["parent_task_id"] == "" || pf.project != "" || pf.cwd != "" {
+		project, ok, err := resolveProject(pf.project, pf.cwd)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return withExitCode(exitProjectUnresolved, fmt.Errorf("no project here: pass --project ID or --cwd DIR, add %s, or set a machine default with `missionbase-agent project default ID`", projectFileName))
+		}
+		payload["project_id"] = project.ID
 	}
-	if !ok {
-		return withExitCode(exitProjectUnresolved, fmt.Errorf("no project here: pass --project ID or --cwd DIR, add %s, or set a machine default with `missionbase-agent project default ID`", projectFileName))
-	}
-	payload["project_id"] = project.ID
 
 	// With --start, starting work moves a Backlog or To Do task to Planning; a
 	// Planning or In Progress --status (work already agreed) is kept. A closed
@@ -4219,7 +4234,7 @@ Commands:
   tasks today|upcoming|overdue --user ID|@handle
                                       Convenience due-date task listings
   task show <task-id>                  Show full task working context as JSON (questions.items lists its questions)
-  task create --title TITLE [--project ID | --cwd DIR] [--status KEY] [--deadline YYYY-MM-DD]
+  task create --title TITLE [--project ID | --cwd DIR] [--parent TASK-ID] [--status KEY] [--deadline YYYY-MM-DD]
       [--start-on YYYY-MM-DD] [--recurring daily|weekdays|weekly|bi_weekly|monthly] [--assign-agent slug | --assign-user ID|@mention]
       [--body-file PATH] [--participant-user ID|@mention] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]
       [--start [--terminal [machine/]tN] [--force]] [--json]
