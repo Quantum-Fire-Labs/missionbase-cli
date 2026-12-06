@@ -1,9 +1,9 @@
 package main
 
 // Scheduled wakes (#776): a turn an agent gets at a set time, once or on a
-// repeat, replacing herdr-sched. Missionbase keeps them; missionbase-runner
-// (or the Herdr bridge, for an agent in a terminal) claims each run and
-// delivers it. See README "Wakes".
+// repeat. Missionbase keeps them; missionbase-runner claims each run and
+// delivers it, for the agents it runs. Agents in Herdr terminals keep
+// herdr-sched. See README "Wakes".
 
 import (
 	"encoding/json"

@@ -785,7 +785,7 @@ missionbase-agent terminal clear [--json]
 
 ### Wakes (scheduled turns)
 
-A wake gives an agent a turn later: once, or on a repeat. Missionbase stores the wake. Whoever delivers it claims each run first, so the wake fires once. That's [missionbase-runner](https://github.com/Quantum-Fire-Labs/missionbase-runner) for its agents, or the Herdr bridge for an agent in a terminal. Wakes replace `herdr-sched`.
+A wake gives an agent a turn later: once, or on a repeat. Missionbase stores the wake. Whoever delivers it claims each run first, so the wake fires once. That's [missionbase-runner](https://github.com/Quantum-Fire-Labs/missionbase-runner), for the agents it runs. Only runner agents get wakes: a wake for an agent in a Herdr terminal is never delivered, so those agents keep `herdr-sched`.
 
 ```bash
 missionbase-agent wake add --in 2h "Check the deploy settled"
