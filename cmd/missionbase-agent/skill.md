@@ -290,6 +290,11 @@ run `task start <id> --terminal <its address>`.
   a subtask of that task, in its project. Subtasks are one level deep.
 - `{{cli}} task update <id> --title "..." --body-file PATH --deadline YYYY-MM-DD`
   changes a task's title, description and dates.
+- `{{cli}} wake add --at "tomorrow 9am" | --in 2h | --every "weekdays 08:30" [--task ID] [--agent SLUG] "note"`
+  wakes an agent (default: you) later with the note as its turn. `--background`
+  runs each wake in a fresh headless session and keeps its reply, without posting it.
+  `--quiet TEXT` stops a reply that starts with TEXT from being posted.
+  `{{cli}} wake ls`, `wake show <id>` and `wake cancel <id>` manage wakes.
 - `{{cli}} task stop <id>` clears where your work runs and keeps you assigned.
 - Project resolution: `--project`, then the nearest `.missionbase/project.json`
   from `--cwd` or here, then the machine default
