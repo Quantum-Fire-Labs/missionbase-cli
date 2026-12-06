@@ -45,13 +45,17 @@ pass `--project <id>`. A machine-wide default project doesn't count as linked.
 
 Each project has a flow that decides which statuses its tasks use. **Simple**
 (the default, and for tasks with no project): Backlog, To Do, Planning, In
-Progress, Done, Not Doing. **Software**: all of the above, with Review, Ready to
-Deploy and Deployed between In Progress and Done.
+Progress, Done, Not Doing. **Software**: all of the above, with Triage first
+(where its new tasks land, waiting for a decision), Blocked after To Do (waiting
+on other tasks or something outside Missionbase), and Review, Ready to Deploy and
+Deployed between In Progress and Done.
 `{{cli}} projects task-statuses <project-id>` lists a project's statuses.
 
-Change a status with `{{cli}} task status <id> <key>`: `backlog`, `todo`,
-`planning`, `in_progress`, `review`, `ready_to_deploy`, `deployed`, `done`,
-`not_doing`. You may set any status in the project's flow; the server refuses
+Change a status with `{{cli}} task status <id> <key>`: `triage`, `backlog`,
+`todo`, `blocked`, `planning`, `in_progress`, `review`, `ready_to_deploy`,
+`deployed`, `done`, `not_doing`. Block a task on other tasks or a note with
+`{{cli}} task block <id> --by <id> --note TEXT`; it goes back to where it was
+once they're all done, deployed or not_doing (`{{cli}} task unblock <id>` now). You may set any status in the project's flow; the server refuses
 one the project doesn't use. `complete` is no longer a status: use `done`.
 
 ## The flow

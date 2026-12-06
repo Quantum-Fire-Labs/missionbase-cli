@@ -1491,9 +1491,9 @@ func validateStartOn(value string) error {
 }
 
 const taskStatusUsage = `usage: missionbase task status <task-id> <status> [--session | --questions]
-  status is a key: backlog, todo, planning, in_progress, review, ready_to_deploy, deployed, done, not_doing.
-  The task's project flow decides which are allowed (simple: backlog, todo, planning, in_progress, done,
-  not_doing; software: all of them); ` + "`missionbase projects task-statuses <project-id>`" + ` lists them.`
+  status is a key: triage, backlog, todo, blocked, planning, in_progress, review, ready_to_deploy, deployed,
+  done, not_doing. The task's project flow decides which are allowed (simple: backlog, todo, planning,
+  in_progress, done, not_doing; software: all of them); ` + "`missionbase projects task-statuses <project-id>`" + ` lists them.`
 
 // taskStatus sets a task's status by key; the server checks it against the
 // project's flow (#709). done goes through the complete endpoint, which
@@ -1932,8 +1932,8 @@ Commands:
   task update <task-id> [--title TITLE] [--project ID]
                                       Update a task
   task status <task-id> <status> [--session | --questions]
-                                      Set a task status by key: backlog, todo, planning, in_progress,
-                                      review, ready_to_deploy, deployed, done, not_doing. The project's
+                                      Set a task status by key: triage, backlog, todo, blocked, planning,
+                                      in_progress, review, ready_to_deploy, deployed, done, not_doing. The project's
                                       flow decides which are allowed (simple: backlog, todo, planning,
                                       in_progress, done, not_doing; software: all); projects
                                       task-statuses <project-id> lists them. todo --session has it planned

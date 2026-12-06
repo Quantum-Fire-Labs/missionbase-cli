@@ -150,7 +150,7 @@ func TestTaskCreateStatusRefusesNeedsAttentionAndBlankKeys(t *testing.T) {
 	}
 	for _, args := range [][]string{{"--status"}, {"--status", " "}} {
 		_, err := runCapture(t, append([]string{"task", "create", "--title", "New work", "--project", "5"}, args...)...)
-		if err == nil || !strings.Contains(err.Error(), "--status requires a status key: backlog, todo, planning") {
+		if err == nil || !strings.Contains(err.Error(), "--status requires a status key: triage, backlog, todo, blocked, planning") {
 			t.Fatalf("%v: err = %v", args, err)
 		}
 	}
