@@ -76,6 +76,8 @@ func run(args []string) error {
 		return directMessage(args[1:])
 	case "terminal":
 		return terminalCommand(args[1:])
+	case "wake", "wakes":
+		return wakeCommand(args[1:])
 	case "agent":
 		return agent(args[1:])
 	case "document", "documents", "doc", "docs":
@@ -4198,6 +4200,18 @@ Commands:
                                       resolve the terminal
   terminal clear [--json]             Forget this agent's registered terminal
   terminal show [--json]              Show this agent's registered terminal
+  wake add (--at TIME | --in DURATION | --every REPEAT) [--task ID] [--agent SLUG] [--name NAME]
+      [--quiet TEXT] [--background [--cli agy|claude] [--model M] [--effort E] [--cwd DIR]
+      [--permission-mode MODE] [--arg ARG ...]] [--json] NOTE
+                                      Wake an agent (default: yourself) later with NOTE as its turn:
+                                      once, or on a repeat like "weekdays 08:30" or
+                                      "Mon..Fri 08..16:00". On a task the reply posts there, else in
+                                      the agent's DM chat. --background: a fresh headless session per
+                                      run, reply only kept. --quiet: replies starting TEXT aren't posted
+  wake ls [--all] [--agent SLUG] [--json]
+                                      List upcoming wakes, next first
+  wake show <id> [--json]             Show a wake and its last result
+  wake cancel <id> [--json]           Cancel a wake
   agent create --name NAME --slug SLUG [--title TITLE|--role-title TITLE] [--description TEXT] [--image PATH]
                                       Create an agent you own
                                       With --image, also set its profile image (PNG, JPEG, WEBP; max 5 MB)

@@ -783,6 +783,45 @@ missionbase-agent terminal clear [--json]
 - They act as the selected agent (`MISSIONBASE_AGENT_SLUG`, `missionbase-<slug>`, or `use`), and only on that agent's own terminal. Missionbase keeps only the address and the time, never whether the terminal is working or idle. `me` shows it too, as `terminal`.
 - `--json` prints the server's response: `{"agent": {"id", "slug"}, "terminal": {"address", "machine", "id", "registered_at"} | null}`.
 
+### Wakes (scheduled turns)
+
+A wake gives an agent a turn later: once, or on a repeat. Missionbase stores the wake. Whoever delivers it claims each run first, so the wake fires once. That's [missionbase-runner](https://github.com/Quantum-Fire-Labs/missionbase-runner) for its agents, or the Herdr bridge for an agent in a terminal. Wakes replace `herdr-sched`.
+
+```bash
+missionbase-agent wake add --in 2h "Check the deploy settled"
+missionbase-agent wake add --at "tomorrow 9am" --task 412 "Follow up on the review"
+missionbase-agent wake add --every "weekdays 08:30" --agent prime "Morning heartbeat"
+missionbase-agent wake add --every "Mon..Fri 08..16:00" --background --cli claude --arg --chrome \
+  --permission-mode auto --quiet "Nothing new" "Check email; message Prime if anything needs Daniel"
+missionbase-agent wake ls [--all] [--agent SLUG] [--json]
+missionbase-agent wake show 12 [--json]
+missionbase-agent wake cancel 12 [--json]
+```
+
+- **When the wake comes due:**
+  - **`--at`** takes `9:30`, `9am`, `2:15pm`, `tomorrow 9am`, `fri 14:00`, `2026-12-08 09:00` or ISO 8601, read on this machine's clock. A bare time that has passed today means tomorrow. A day name means its next date.
+  - **`--in`** takes `30m`, `2h`, `1d` or `1h30m`.
+  - **`--every`** repeats in your Missionbase time zone. It takes an interval (`30m`, `2h`; minutes must divide an hour, hours a day), a time (`08:30`), or days at a time:
+    - day groups: `daily`, `weekdays`, `weekends`
+    - day lists and ranges: `Mon,Wed 09:00`, `Mon..Fri 08:30`
+    - hourly within a range: `Mon..Fri 08..16:00`
+    - every N hours: `Sat,Sun 09..19/2:00`
+    - several minutes: `08..16:00,30`
+    - herdr-sched's systemd spelling (`Mon..Fri *-*-* 08..16:00:00`) is accepted too.
+  - **A missed run** (the machine was off) fires once when it's back, and then the wake moves to its next time.
+- **Where a turn's reply goes:** the wake is for `--agent`, or by default the agent running the command.
+  - **On a task (`--task`):** the turn goes to the task's session if it runs there, otherwise to the agent's own conversation. The reply posts on the task.
+  - **Without a task:** the turn goes to the agent's own conversation, and the reply goes in its DM chat with you.
+- **`--background`:** each run starts a fresh headless session with the given options: `--cli agy|claude`, `--model`, `--effort`, `--cwd` (default: this folder), `--permission-mode`, and `--arg` (repeatable). The reply is only kept as the wake's last result, which `wake ls` and `wake show` print. To reach an agent, the session messages it itself, for example with `missionbase-runner send --agent prime`.
+- **`--quiet TEXT`:** a reply that starts with TEXT isn't posted, but is still kept as the last result.
+- **The API:**
+  - `POST /api/v1/agent/wakes { note, at | every, task_id, agent, name, quiet, background, run_options }`. Only an agent can set a wake.
+  - `GET /api/v1/agent/wakes` lists wakes, with `status=all`, `agent=SLUG`, and `due=true&agents=a,b` for deliverers.
+  - `GET` and `DELETE /api/v1/agent/wakes/:id` show and cancel a wake.
+  - `POST …/:id/claim { machine_id }` claims a due run. It returns 409 `not_due` if the wake isn't due or another deliverer claimed it.
+  - `POST …/:id/result { result }` records what a run came to.
+- `wake add` checks its flags before sending, and the server checks the repeat. Needs a Missionbase server with #776's wakes.
+
 ### Rich text and attachments
 
 `missionbase-agent` prints the Missionbase API JSON response as-is for read commands. `missionbase-agent work` returns the next actionable assigned task as full task context, or a structured empty response (`{"has_work":false,"task":null}`). Discussions, mentions, and DMs are wake-up/read flows driven by `listen`, `discussion show`, and `dm show`, not by `work`. Task descriptions, task discussion messages, full conversation messages, and DM messages include backwards-compatible plain text fields plus rich text fields when the server provides them:
