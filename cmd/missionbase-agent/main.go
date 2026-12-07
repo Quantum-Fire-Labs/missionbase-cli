@@ -76,6 +76,8 @@ func run(args []string) error {
 		return directMessage(args[1:])
 	case "wake", "wakes":
 		return wakeCommand(args[1:])
+	case "sessions", "session":
+		return sessionsCommand(args[1:])
 	case "agent":
 		return agent(args[1:])
 	case "document", "documents", "doc", "docs":
@@ -4205,6 +4207,14 @@ Commands:
                                       List upcoming wakes, next first
   wake show <id> [--json]             Show a wake and its last result
   wake cancel <id> [--json]           Cancel a wake
+  sessions create --provider claude|gemini|codex [--project ID] [--folder PATH] [--machine NAME]
+      [--model M] [--effort E] [--title TEXT] [--body-file PATH] [--json]
+                                      Start a session for your owner (a fresh Claude, Gemini or Codex
+                                      conversation that missionbase-runner runs in the project's folder)
+                                      and print its chat's link. --project defaults to this folder's;
+                                      --folder is needed when the project has more than one on the
+                                      machine; --body-file is the kickoff, its first turn
+  sessions ls [--json]                List your owner's open sessions
   agent create --name NAME --slug SLUG [--title TITLE|--role-title TITLE] [--description TEXT] [--image PATH]
                                       Create an agent you own
                                       With --image, also set its profile image (PNG, JPEG, WEBP; max 5 MB)

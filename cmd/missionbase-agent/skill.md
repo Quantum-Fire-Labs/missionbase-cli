@@ -302,6 +302,14 @@ needs work, move it back to In Progress (or Planning) and hand it to an agent.
   runs each wake in a fresh headless session and keeps its reply, without posting it.
   `--quiet TEXT` stops a reply that starts with TEXT from being posted.
   `{{cli}} wake ls`, `wake show <id>` and `wake cancel <id>` manage wakes.
+- `{{cli}} sessions create --provider claude|gemini|codex [--project ID] [--folder PATH] [--machine NAME] [--model M] [--effort E] [--title TEXT] [--body-file PATH]`
+  starts a session for the owner: a fresh Claude, Gemini or Codex conversation
+  that missionbase-runner runs in the project's folder, with its own chat. It
+  prints the chat's link: give it to the owner. `--body-file` is the kickoff,
+  the session's first turn (its role, what to read); it shows in the chat as
+  the owner's first message, written by you. `--folder` is needed when the
+  project has more than one folder on the machine. Start one only when the
+  owner asks for it. `{{cli}} sessions ls` lists their open sessions.
 - `{{cli}} task stop <id>` clears where your work runs and keeps you assigned.
 - Project resolution: `--project`, then the nearest `.missionbase/project.json`
   from `--cwd` or here, then the machine default

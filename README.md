@@ -502,6 +502,8 @@ missionbase-agent dm list [--limit N]
 missionbase-agent dm show <chat-id>
 missionbase-agent dm send --to <handle> --body-file /tmp/body.md
 missionbase-agent dm send --chat <chat-id> --body-file /tmp/body.md
+missionbase-agent sessions create --provider claude|gemini|codex [--project <project-id>] [--folder PATH] [--machine NAME] [--model M] [--effort E] [--title TEXT] [--body-file /tmp/kickoff.md] [--json]
+missionbase-agent sessions ls [--json]
 missionbase-agent agent create --name "Fleet Worker" --slug fleet-worker [--title "Fleet Architect"] [--description "Handles fleet tasks"] [--image avatar.png]
 missionbase-agent agent image set fleet-worker --file avatar.png
 missionbase-agent agent image clear fleet-worker --yes
@@ -778,6 +780,35 @@ missionbase-agent wake cancel 12 [--json]
   - `POST …/:id/claim { machine_id }` claims a due run. It returns 409 `not_due` if the wake isn't due or another deliverer claimed it.
   - `POST …/:id/result { result }` records what a run came to.
 - `wake add` checks its flags before sending, and the server checks the repeat. Needs a Missionbase server with #776's wakes.
+
+### Sessions
+
+A session is a fresh conversation with Claude, Gemini or Codex that [missionbase-runner](https://github.com/Quantum-Fire-Labs/missionbase-runner) runs on one of the owner's machines, in a project's folder there, with its own chat in Missionbase. An agent starts one for its owner and hands them the chat's link.
+
+```bash
+missionbase-agent sessions create --provider claude --title "Missionbase Lead" --body-file /tmp/kickoff.md
+missionbase-agent sessions create --project 5 --provider codex --machine omarchy-m3 --model gpt-6.2-sol --effort xhigh --folder ~/Projects/app
+missionbase-agent sessions ls [--json]
+```
+
+- **`sessions create`** sends `POST /api/v1/sessions { project_id, provider, machine, model, effort, folder, title, body }` and prints the session, then its chat's link (`--json` prints the server's JSON):
+
+  ```text
+  Started session 12 "Missionbase Lead": Claude claude-opus-5-5 · high · omarchy-m3, in /home/d/Projects/app
+  https://dash.missionbase.app/chats/345
+  The kickoff is its first turn.
+  ```
+
+  - `--provider` is `claude`, `gemini` or `codex`, checked before sending.
+  - `--project` defaults to the project this folder is linked to (`.missionbase/project.json`). With neither, it exits 5 before sending.
+  - `--machine` is the machine's name or id. By default it's the first machine that runs the provider and has a folder for the project.
+  - `--folder` is the project's folder on that machine. It's needed when the project has more than one there; the server's refusal lists them.
+  - `--model` and `--effort` default to the owner's saved ones for the provider, then the machine's. Gemini's models carry their effort in their names, so a Gemini session takes no `--effort`.
+  - `--title` names the chat. By default it's "Project · Provider".
+  - `--body-file` is the kickoff: Markdown that becomes the session's first turn. It shows in the chat as the owner's first message, marked "via" the agent that wrote it, and the session's reply notifies the owner like any chat reply.
+  - The server refuses (422) anything the machine doesn't offer, and says what it does offer.
+- **`sessions ls`** lists the owner's open sessions on every machine (`GET /api/v1/sessions`), one per line: id, title, provider and model, effort, machine, folder and the chat's link.
+- Needs a Missionbase server with #810.
 
 ### Rich text and attachments
 
