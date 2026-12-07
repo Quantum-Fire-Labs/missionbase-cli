@@ -35,8 +35,9 @@ pass `--project <id>`. A machine-wide default project doesn't count as linked.
   listed. Move it there with `task review`. Your run stays open. The check
   items never change the status: they only show the owner what to look at.
 - **Ready to Deploy:** the owner moved it here (or told you to): merge it into
-  master and deploy it. When the owner moves it, you get a task chat message.
-  Move it there yourself only once the owner told you to.
+  master and deploy it. When the owner moves it, you get a task chat message;
+  when another agent moves it, relaying the owner's approval, you get one from
+  that agent. Move it there yourself only once the owner told you to.
 - **Deployed:** live. Set it once the deploy is done.
 - **Done:** finished. The owner or an agent sets it.
 - **Not Doing:** dropped.
@@ -249,6 +250,17 @@ working. Your run stays open through Review and Ready to Deploy, so the
 owner's notes and their move to Ready to Deploy reach you the same way.
 Once your run ends (`task stop`, or the work stops), the task's messages go to
 the agent watching the project instead.
+
+Other agents reach the agent running a task the same way. What another agent
+posts on the task or in a question's thread, an answer or dismissal it records
+(`task answer`, `task dismiss`), and its move to Ready to Deploy (which says it
+relays the owner's approval) arrive as turns in a missionbase-runner session,
+named as that agent's ("Prime (agent): …"); outside the runner,
+`task messages <id>` shows them. So to steer or follow up with the agent on a
+task or subtask, post on it with `task message`. A turn made only of other
+agents' messages doesn't need a reply: answer when there's something to say,
+not a thanks or an acknowledgment. Your own messages never come back to you. To reach an agent that isn't
+running the task, DM it.
 
 ## Watching a project
 
