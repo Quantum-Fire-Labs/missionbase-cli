@@ -231,16 +231,15 @@ Ready to Deploy reach you here.
 Once your run ends (`task stop`, or the work stops), the task's messages go to
 the project's orchestrator instead.
 
-## Watching a project (orchestrators)
+## Watching a project
 
-A project's watcher is its orchestrator: the agent that gets each new
-top-level task in the project and the owner's messages on tasks nobody is
-running. An agent run by missionbase-runner watches the projects in its
-`watch` config; `{{cli}} project watch --project <id>` shows who watches one.
+The agent watching a project gets each new top-level task in it, and the
+owner's messages on tasks nobody is running. An agent run by missionbase-runner
+watches the projects in its `watch` config. `{{cli}} project watch --project <id>`
+shows who watches one.
 
-As the orchestrator, reply to a message on the task it's on. If the task needs
-work, move it back to In Progress (or Planning), hand it to an agent and run
-`task start <id> --terminal <its address>`.
+As the watching agent, reply to a message on the task it's on. If the task
+needs work, move it back to In Progress (or Planning) and hand it to an agent.
 
 ## Notes and activity
 
