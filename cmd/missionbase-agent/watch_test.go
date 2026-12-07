@@ -8,7 +8,7 @@ import (
 
 const testProjectFiveJSON = `{"project":{"id":5,"name":"Missionbase","description":null,"kind":"project","status":"in_progress","task_statuses":[],"created_at":"2026-01-01T00:00:00Z"}}`
 
-const testWatchFiveJSON = `{"project":{"id":5,"name":"Missionbase"},"watch":{"agent":{"id":12,"name":"Claude","slug":"claude"},"terminal":"runner","machine":{"id":"core-local","name":"omarchy-m3"},"label":"Claude · runner","listening":true,"since":"2026-11-19T00:00:00Z"}}`
+const testWatchFiveJSON = `{"project":{"id":5,"name":"Missionbase"},"watch":{"agent":{"id":12,"name":"Claude","slug":"claude"},"machine":{"id":"runner-m3","name":"omarchy-m3"},"listening":true,"since":"2026-11-19T00:00:00Z"}}`
 
 func TestProjectWatchShowsWhoWatchesTheLinkedProject(t *testing.T) {
 	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
@@ -26,7 +26,7 @@ func TestProjectWatchShowsWhoWatchesTheLinkedProject(t *testing.T) {
 	if len(*requests) != 1 || (*requests)[0].method != http.MethodGet || (*requests)[0].payload != nil || (*requests)[0].slug != "claude" {
 		t.Fatalf("requests = %#v", *requests)
 	}
-	if !strings.Contains(out, "Project 5 Missionbase is watched by Claude (claude), runner on omarchy-m3, listening, since ") {
+	if !strings.Contains(out, "Project 5 Missionbase is watched by Claude (claude) on omarchy-m3, listening, since ") {
 		t.Fatalf("out = %q", out)
 	}
 }
@@ -34,7 +34,7 @@ func TestProjectWatchShowsWhoWatchesTheLinkedProject(t *testing.T) {
 func TestProjectWatchSaysWhenNobodyWatchesOrTheWatcherIsQuiet(t *testing.T) {
 	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
 		"GET /api/v1/projects/5/watch": fixed(200, `{"project":{"id":5,"name":"Missionbase"},"watch":null}`),
-		"GET /api/v1/projects/9/watch": fixed(200, `{"project":{"id":9,"name":"Engage Spot"},"watch":{"agent":{"id":3,"name":"Prime","slug":"prime"},"terminal":"runner","machine":{"id":"core-intel","name":"omarchy-intel"},"listening":false,"since":"2026-11-19T00:00:00Z"}}`),
+		"GET /api/v1/projects/9/watch": fixed(200, `{"project":{"id":9,"name":"Engage Spot"},"watch":{"agent":{"id":3,"name":"Prime","slug":"prime"},"machine":{"id":"core-intel","name":"omarchy-intel"},"listening":false,"since":"2026-11-19T00:00:00Z"}}`),
 	})
 	setAgentEnv(t, server.URL)
 
@@ -43,7 +43,7 @@ func TestProjectWatchSaysWhenNobodyWatchesOrTheWatcherIsQuiet(t *testing.T) {
 		t.Fatalf("out = %q, err = %v", out, err)
 	}
 	out, err = runCapture(t, "project", "watch", "--project", "9")
-	if err != nil || !strings.Contains(out, "Project 9 Engage Spot is watched by Prime (prime), runner on omarchy-intel, not heard from") {
+	if err != nil || !strings.Contains(out, "Project 9 Engage Spot is watched by Prime (prime) on omarchy-intel, not heard from") {
 		t.Fatalf("out = %q, err = %v", out, err)
 	}
 }

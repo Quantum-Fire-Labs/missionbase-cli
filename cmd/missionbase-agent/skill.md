@@ -65,11 +65,11 @@ one the project doesn't use. `complete` is no longer a status: use `done`.
    `{{cli}} task create --title "..." --project <project-id> --body-file PATH`.
    Work that's already agreed can start building at once:
    `{{cli}} task create --title "..." --status in_progress --start`.
-2. **Start it:** `{{cli}} task start <id>` from your T3 thread. This
-   assigns you, records where the work runs (this machine and your thread;
-   the owner's dashboard shows it live) and moves Backlog or To Do to Planning.
-   When handing the task to another agent, have it run `task start <id>` from
-   its own thread, and give it the id.
+2. **Start it:** `{{cli}} task start <id>`. This assigns you, records
+   where the work runs (the machine, and your run when missionbase-runner
+   started you; the owner's dashboard shows it live) and moves Backlog or To Do
+   to Planning. When handing the task to another agent, have it run
+   `task start <id>` itself, and give it the id.
    Exit code 3 means it's running elsewhere: tell the user.
    `{{cli}} task start <id> --force` takes it over, only if they say so.
 3. **Plan it** with the owner (see Planning). Finish by writing the plan into
@@ -104,12 +104,10 @@ the old one.
   to make (see Questions). Don't build until the plan is approved.
 - **Session mode** (`planning_mode: session`; `task next` and `task start` say
   "· session with me"): the owner plans it with you one-on-one. Don't ask
-  Questions. Run in a Herdr tab in the project's space
-  (`herdr-app do terminal.keep --terminal <tN> --place tab`), not a background
-  terminal. After `task start`, post a short opening on the task (your
+  Questions. After `task start`, post a short opening on the task (your
   understanding, the main open decisions, your recommendation), then wait for
-  the owner in your tab. End the same way: the plan in the task and one
-  approval, which the owner can give in the chat.
+  the owner and plan it with them in the task's chat. End the same way: the
+  plan in the task and one approval, which the owner can give in the chat.
 
 ## Questions
 
@@ -131,15 +129,15 @@ task's status.
 - Each entry is exactly one question the owner can answer on its own, never a
   list and never "see the description". Give short context and up to 4 options
   that are complete answers.
-- **Wait in your terminal.** On a task you started with `task start --terminal`,
-  the owner's picks and thread replies are typed into that terminal. Don't also
-  run `task questions --wait`: reading the questions marks the replies
-  delivered, so they aren't typed. Post the decisions as a task message and act
+- **In a missionbase-runner session, wait in the session.** The owner's picks
+  and thread replies arrive there as turns. Don't also run
+  `task questions --wait`: reading the questions marks the replies delivered,
+  so they don't arrive as turns. Post the decisions as a task message and act
   on them.
 - A reply typed in an open question's thread, instead of a picked option, is an
   answer too. The question stays open and its thread is waiting on you (it
   leaves the owner's Inbox), so answer in that thread.
-- With no terminal on the task, wait with `{{cli}} task questions <id> --wait`
+- Outside the runner, wait with `{{cli}} task questions <id> --wait`
   in the background: it exits 0 as soon as something happens for you (a
   question is answered, resolved or dismissed, or the owner replies in a
   question's thread) and prints those questions with their threads, which you
@@ -160,12 +158,9 @@ task's status.
 
 Each question is its own thread. The owner answers in their Inbox: picking an
 option resolves the question; they can also mark it resolved without picking,
-or reply in the thread. Their replies are typed into your terminal, naming the
-question:
-
-```text
-Missionbase task <id> (…) question <question-id> ("…") reply: <Name>: "…". Reply in the thread: …
-```
+or reply in the thread. In a missionbase-runner session their replies arrive
+as turns, naming the task and the question; outside the runner,
+`{{cli}} task questions <id>` shows them and `--wait` returns when one comes.
 
 - Answer in that thread, not as a task message:
   `{{cli}} task question reply <id> <question-id> --body-file PATH` (or
@@ -184,7 +179,7 @@ Missionbase task <id> (…) question <question-id> ("…") reply: <Name>: "…".
   resolved question's thread:
   `{{cli}} task post-update <id> "Deployed: …" --body-file PATH` (the body is
   optional; it defaults to the title). It starts resolved; if the owner
-  replies in it, their message is typed into your terminal like any thread
+  replies in it, their message reaches you like any thread
   reply and you answer with `task question reply`. `task questions` shows
   updates as `[update, id N]` (`[update · reopened, id N]` once the owner
   replies).
@@ -212,22 +207,20 @@ Missionbase task <id> (…) question <question-id> ("…") reply: <Name>: "…".
 
 ## Task chat
 
-The owner's messages on a task you're running (`task start --terminal`) are
-typed into your terminal as:
+The owner's messages on a task you're running (`task start`) are their
+requests about that task.
 
-```text
-Missionbase task <id> (…) message: <Name>: "…". Reply: …
-```
+- **In a missionbase-runner session** they arrive in your session as turns.
+- **Outside the runner**, read them with `{{cli}} task messages <id>`, which
+  marks the owner's waiting messages delivered. Check it when you pick the task
+  back up, between steps and before you finish.
 
-(The owner's replies in a question's thread arrive as `… question <question-id>
-("…") reply: …`; answer those in the thread, see Question threads.)
-They're the owner's requests about that task. Reply on the task with
-`{{cli}} task message <id> --body-file PATH` (`task messages <id>` for the whole
-thread and its attachments), then keep working. Messages route by the terminal
-your run records: if you move to another terminal, run
-`{{cli}} task start <id> --terminal <new address>` again. Your run stays open
-through Review and Ready to Deploy, so the owner's notes and their move to
-Ready to Deploy reach you here.
+(The owner's replies in a question's thread belong to that thread: answer them
+there, see Question threads.)
+Reply on the task with `{{cli}} task message <id> --body-file PATH`
+(`task messages <id>` for the whole thread and its attachments), then keep
+working. Your run stays open through Review and Ready to Deploy, so the
+owner's notes and their move to Ready to Deploy reach you the same way.
 Once your run ends (`task stop`, or the work stops), the task's messages go to
 the agent watching the project instead.
 
@@ -287,6 +280,5 @@ needs work, move it back to In Progress (or Planning) and hand it to an agent.
 - Project resolution: `--project`, then the nearest `.missionbase/project.json`
   from `--cwd` or here, then the machine default
   (`{{cli}} project --cwd DIR` shows the result).
-- Exit codes: 3 = conflict (running elsewhere), 4 = `hc` missing or couldn't
-  resolve the terminal, 5 = no project resolved, 6 = `task questions --wait`
-  timed out, 1 = any other error.
+- Exit codes: 3 = conflict (running elsewhere), 5 = no project resolved,
+  6 = `task questions --wait` timed out, 1 = any other error.

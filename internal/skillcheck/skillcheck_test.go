@@ -14,9 +14,9 @@ Commands:
   task ask <task-id> --file PATH [--json]
                                       Ask questions
   task create --title TITLE [--project ID]
-      [--start] [--terminal tN]       Create a task
+      [--start] [--place tN]       Create a task
   project [show] [--cwd DIR | --project ID]
-  project watch --terminal tN
+  project watch --place tN
   project watch --off
   notes daily show|list [DATE]
   conversation show/message           Deprecated aliases
@@ -26,7 +26,7 @@ func TestCheckAcceptsCommandsInHelp(t *testing.T) {
 	manual := "Run `tool task ask <id> \"Q?\" --option Yes` or:\n\n" +
 		"```sh\n" +
 		"tool task ask <id> --file q.json      # --bogus in a comment is ignored\n" +
-		"tool task create --title \"x\" --project 5 --start --terminal t1\n" +
+		"tool task create --title \"x\" --project 5 --start --place t1\n" +
 		"tool project\n" +
 		"tool project show --cwd .\n" +
 		"tool project watch --off\n" +
@@ -45,7 +45,7 @@ func TestCheckAcceptsCommandsInHelp(t *testing.T) {
 func TestCheckReportsMissingCommandsAndFlags(t *testing.T) {
 	manual := "- `tool task review <id> --check LINE`\n" +
 		"- `tool task ask <id> --wait`\n" +
-		"- `tool project watch --terminal tN --force`\n" +
+		"- `tool project watch --place tN --force`\n" +
 		"- `tool notes daily edit`\n" +
 		"- `tool task\n  create --assign-agent x`\n"
 	problems := Check(manual, "tool", help)

@@ -82,9 +82,9 @@ func TestTaskAskOneQuestionSendsBodyAndPrintsBatch(t *testing.T) {
 	)
 }
 
-// A task whose run records a terminal gets its answers typed there (#758): the ask says to wait there, not with --wait.
-func TestTaskAskPointsToTheRunsTerminal(t *testing.T) {
-	running := `{"id":42,"title":"Ship it","status":"planning","status_label":"Planning","running":{"agent":{"type":"Agent","slug":"missionbase-dev"},"machine_id":"core-local","machine_name":"omarchy-m3","terminal":"t6b","since":"2026-11-12T23:24:15Z","stale":false}}`
+// A task that runs in a runner's run gets its answers there as a turn (#758, #803): the ask says to wait there, not with --wait.
+func TestTaskAskPointsToTheRunnersRun(t *testing.T) {
+	running := `{"id":42,"title":"Ship it","status":"planning","status_label":"Planning","running":{"agent":{"type":"Agent","slug":"missionbase-dev"},"machine_id":"runner-m3","machine_name":"omarchy-m3","run":"session:12","since":"2026-11-12T23:24:15Z","stale":false}}`
 	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
 		"POST /api/v1/tasks/42/questions": fixed(201, `{"batch":"b1","questions":[`+testQuestionQ1Open+`],"task":`+running+`}`),
 	})
@@ -94,9 +94,9 @@ func TestTaskAskPointsToTheRunsTerminal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContainsAll(t, out, "The owner's answers are typed into t6b, the terminal this task's run records: wait for them there, not with --wait.\n")
+	assertContainsAll(t, out, "The owner's answers come to this run (session 12) as a turn: wait for them there, not with --wait.\n")
 	if strings.Contains(out, "Wait for answers with") {
-		t.Fatalf("told an agent with a terminal to --wait:\n%s", out)
+		t.Fatalf("told an agent in a runner's run to --wait:\n%s", out)
 	}
 }
 

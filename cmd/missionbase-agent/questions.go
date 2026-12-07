@@ -335,9 +335,9 @@ func taskAsk(args []string) error {
 	if link := taskPageURL(result.Task.ID); link != "" {
 		fmt.Println(link)
 	}
-	// Answers on a task whose run records a terminal are typed into it; --wait would take them from it (#758).
-	if running := result.Task.Running; running != nil && !running.Stale && running.Terminal != "" {
-		fmt.Printf("The owner's answers are typed into %s, the terminal this task's run records: wait for them there, not with --wait.\n", running.Terminal)
+	// Answers on a task that runs in a runner's run arrive there as a turn; --wait would take them from it (#758, #803).
+	if running := result.Task.Running; running != nil && !running.Stale && running.Run != "" {
+		fmt.Printf("The owner's answers come to this run (%s) as a turn: wait for them there, not with --wait.\n", runLabel(running.Run))
 	} else {
 		fmt.Printf("Wait for answers with: missionbase-agent task questions %d --wait\n", result.Task.ID)
 	}
@@ -508,20 +508,20 @@ func printQuestionsJSON(body []byte, questions []taskQuestion) error {
 	return nil
 }
 
-// printStillOpen says what to do while questions stay open (#758). On a task whose run records a terminal
-// (task start --terminal), the owner's picks and replies are typed into it, and reading them here marks them
-// delivered so they aren't typed: wait there. Without one, wait again here.
+// printStillOpen says what to do while questions stay open (#758, #803). On a task that runs in a runner's
+// run, the owner's picks and replies arrive there as a turn, and reading them here marks them delivered so
+// they don't: wait there. Otherwise, wait again here.
 func printStillOpen(taskID string, openCount int) {
 	open := plural(openCount, "question")
-	if terminal := taskRunTerminal(taskID); terminal != "" {
-		fmt.Printf("%s still open. The owner's replies are typed into %s, the terminal this task's run records: wait for them there, not with --wait (reading them here takes them from it).\n", open, terminal)
+	if run := taskRun(taskID); run != "" {
+		fmt.Printf("%s still open. The owner's replies come to this run (%s) as a turn: wait for them there, not with --wait (reading them here takes them from it).\n", open, runLabel(run))
 		return
 	}
 	fmt.Printf("%s still open; wait again with: missionbase-agent task questions %s --wait\n", open, taskID)
 }
 
-// The terminal the task's run records, or "" when there's none (or it can't be told).
-func taskRunTerminal(taskID string) string {
+// The runner's run the task runs in, or "" when there's none (or it can't be told).
+func taskRun(taskID string) string {
 	body, err := agentDo(http.MethodGet, "/api/v1/tasks/"+url.PathEscape(taskID), nil)
 	if err != nil {
 		return ""
@@ -532,7 +532,7 @@ func taskRunTerminal(taskID string) string {
 	if json.Unmarshal(body, &task) != nil || task.Running == nil || task.Running.Stale {
 		return ""
 	}
-	return task.Running.Terminal
+	return strings.TrimSpace(task.Running.Run)
 }
 
 func fetchQuestions(path string) ([]byte, questionsResponse, error) {

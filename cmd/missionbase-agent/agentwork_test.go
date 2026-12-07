@@ -14,29 +14,16 @@ import (
 )
 
 const (
-	testLocalCoreJSON   = `{"core":{"id":"core-local","name":"omarchy-m3"},"live":3}`
-	testMachineLsJSON   = `{"machines":[{"id":"core-m1","name":"omarchy-m1","host":"omarchy-m1","target":"omarchy-m1"},{"id":"core-intel","name":"omarchy-intel","host":"omarchy-mbp-intel","target":"omarchy-intel"}]}`
-	testWorkTaskJSON    = `{"id":42,"title":"Ship it","status":"in_progress","status_label":"In Progress","running":{"agent":{"type":"Agent","slug":"missionbase-dev"},"machine_id":"core-local","machine_name":"omarchy-m3","terminal":"t6b","since":"2026-11-12T23:24:15Z","stale":false},"live_status":null,"attention":null}`
-	testConflictBodyFmt = `{"error":{"code":"conflict","message":"Work on this task is already running elsewhere","details":{"running":[{"assignment_id":1,"agent":{"type":"Agent","name":"Claude","slug":"claude"},"machine_id":"core-intel","machine_name":"omarchy-intel","terminal":"t7","since":"2026-11-12T23:24:15Z","reason":null}]}}}`
+	testWorkTaskJSON    = `{"id":42,"title":"Ship it","status":"in_progress","status_label":"In Progress","running":{"agent":{"type":"Agent","slug":"missionbase-dev"},"machine_id":"runner-m3","machine_name":"omarchy-m3","run":"session:12","since":"2026-11-12T23:24:15Z","stale":false},"live_status":null,"attention":null}`
+	testConflictBodyFmt = `{"error":{"code":"conflict","message":"Work on this task is already running elsewhere","details":{"running":[{"assignment_id":1,"agent":{"type":"Agent","name":"Claude","slug":"claude"},"machine_id":"omarchy-intel","machine_name":"omarchy-intel","run":null,"since":"2026-11-12T23:24:15Z","reason":null}]}}}`
 )
 
-// stubHC replaces the hc runner. Keys are the joined args; a missing key fails the test.
-func stubHC(t *testing.T, responses map[string]string) *[]string {
+// setRunnerEnv sets what missionbase-runner sets for the processes it starts; "" is unset.
+func setRunnerEnv(t *testing.T, run, machine, machineName string) {
 	t.Helper()
-	var calls []string
-	original := runHC
-	runHC = func(args ...string) ([]byte, error) {
-		key := strings.Join(args, " ")
-		calls = append(calls, key)
-		out, ok := responses[key]
-		if !ok {
-			t.Errorf("unexpected hc call: hc %s", key)
-			return nil, fmt.Errorf("unexpected hc call")
-		}
-		return []byte(out), nil
-	}
-	t.Cleanup(func() { runHC = original })
-	return &calls
+	t.Setenv(envRunnerRun, run)
+	t.Setenv(envRunnerMachine, machine)
+	t.Setenv(envRunnerMachineName, machineName)
 }
 
 type recordedRequest struct {
@@ -88,13 +75,13 @@ func runCapture(t *testing.T, args ...string) (string, error) {
 
 // ---- task start ----
 
-func TestTaskStartUsesHCTerminalOnLocalCore(t *testing.T) {
-	calls := stubHC(t, map[string]string{"server status --json": testLocalCoreJSON})
+// In a runner's run, task start sends the run and the runner's machine from the environment.
+func TestTaskStartInARunnerRunSendsTheRunAndTheRunnersMachine(t *testing.T) {
 	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
 		"POST /api/v1/tasks/42/work": fixed(200, `{"task":`+testWorkTaskJSON+`,"stopped":[]}`),
 	})
 	setAgentEnv(t, server.URL)
-	t.Setenv("HC_TERMINAL_ID", "t6b")
+	setRunnerEnv(t, "session:12", "runner-m3", "omarchy-m3")
 
 	out, err := runCapture(t, "task", "start", "42")
 	if err != nil {
@@ -104,124 +91,76 @@ func TestTaskStartUsesHCTerminalOnLocalCore(t *testing.T) {
 	if req.slug != "missionbase-dev" {
 		t.Fatalf("slug = %q", req.slug)
 	}
-	want := map[string]any{"machine_id": "core-local", "machine_name": "omarchy-m3", "terminal": "t6b"}
+	want := map[string]any{"machine_id": "runner-m3", "machine_name": "omarchy-m3", "run": "session:12"}
 	if fmt.Sprint(req.payload) != fmt.Sprint(want) {
 		t.Fatalf("payload = %#v, want %#v", req.payload, want)
 	}
-	if len(*calls) != 1 {
-		t.Fatalf("hc calls = %v, want only server status", *calls)
-	}
-	if !strings.Contains(out, `Started #42 "Ship it" (In Progress) on omarchy-m3 t6b`) {
+	if !strings.Contains(out, `Started #42 "Ship it" (In Progress) on omarchy-m3 · session 12`+"\n") {
 		t.Fatalf("output = %q", out)
 	}
-}
 
-func TestTaskStartInAT3ThreadUsesTheThreadWithoutHC(t *testing.T) {
-	calls := stubHC(t, map[string]string{})
-	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
-		"POST /api/v1/tasks/42/work": fixed(200, `{"task":`+testWorkTaskJSON+`,"stopped":[]}`),
-	})
-	setAgentEnv(t, server.URL)
-	// T3 inherits HC_TERMINAL_ID when started from an hc terminal; the thread wins.
-	t.Setenv("HC_TERMINAL_ID", "t6b")
-	t.Setenv("T3CODE_THREAD_ID", "import:claudeAgent:0ffb8f1f-e6be-46ba-9ce9-2492281766e7")
-	host, _ := os.Hostname()
-
-	out, err := runCapture(t, "task", "start", "42")
+	// Without a machine name, the machine's id stands in for it.
+	setRunnerEnv(t, "task:803", "runner-m3", "")
+	out, err = runCapture(t, "task", "start", "42", "--force")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"machine_id": host, "machine_name": host, "terminal": "import:claudeAgent:0ffb8f1f-e6be-46ba-9ce9-2492281766e7"}
-	if got := (*requests)[0].payload; fmt.Sprint(got) != fmt.Sprint(want) {
+	want = map[string]any{"machine_id": "runner-m3", "machine_name": "runner-m3", "run": "task:803", "force": true}
+	if got := (*requests)[1].payload; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("payload = %#v, want %#v", got, want)
 	}
-	if len(*calls) != 0 {
-		t.Fatalf("hc calls = %v, want none", *calls)
-	}
-	if !strings.Contains(out, `Started #42 "Ship it" (In Progress) on `+host+" import:claudeAgent:") {
+	if !strings.Contains(out, "on runner-m3 · task 803\n") {
 		t.Fatalf("output = %q", out)
 	}
-
-	// An explicit --terminal still goes through hc.
-	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON})
-	if _, err := runCapture(t, "task", "start", "42", "--terminal", "t9"); err != nil {
-		t.Fatal(err)
-	}
-	if got := (*requests)[1].payload["terminal"]; got != "t9" {
-		t.Fatalf("terminal with --terminal = %v, want t9", got)
-	}
 }
 
-func TestT3ThreadTerminalFitsTheServerLimit(t *testing.T) {
-	short := "import:claudeAgent:0ffb8f1f-e6be-46ba-9ce9-2492281766e7"
-	if got := t3ThreadTerminal(short); got != short {
-		t.Fatalf("short id changed: %q", got)
-	}
-	long := "thread:delegated-task:command%3Amcp%3Ac07e7117-1111-4222-8333-944455556666%3Adelegate-task%3A1c27e277-aaaa-4bbb-8ccc-dddd"
-	other := long[:len(long)-1] + "e"
-	got := t3ThreadTerminal(long)
-	if len(got) != maxTerminalLength || !strings.HasPrefix(got, long[:80]) {
-		t.Fatalf("long id = %q (%d chars)", got, len(got))
-	}
-	if t3ThreadTerminal(long) != got || t3ThreadTerminal(other) == got {
-		t.Fatalf("long ids must map to stable, distinct values")
-	}
-}
-
-func TestTaskStartRemoteMachineTerminalWithForce(t *testing.T) {
-	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON, "machine ls --json": testMachineLsJSON})
+// Outside the runner, task start sends only this machine, by host name.
+func TestTaskStartOutsideTheRunnerSendsOnlyTheMachine(t *testing.T) {
 	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
-		"POST /api/v1/tasks/42/work": fixed(200, `{"task":`+testWorkTaskJSON+`,"stopped":[{"agent":{"slug":"claude"},"machine_id":"core-m1","machine_name":"omarchy-m1","terminal":"t2","reason":"reassigned"}]}`),
+		"POST /api/v1/tasks/42/work": fixed(200, `{"task":`+testWorkTaskJSON+`,"stopped":[{"agent":{"slug":"claude"},"machine_id":"runner-m1","machine_name":"omarchy-m1","run":"agent:prime","reason":"reassigned"},{"agent":{"slug":"codex"},"machine_id":"omarchy-intel","machine_name":"omarchy-intel","run":null,"reason":"reassigned"}]}`),
 	})
 	setAgentEnv(t, server.URL)
-	t.Setenv("HC_TERMINAL_ID", "t6b")
+	// The runner's machine means nothing without a run.
+	setRunnerEnv(t, "", "runner-m3", "omarchy-m3")
+	host, _ := os.Hostname()
 
-	out, err := runCapture(t, "task", "start", "42", "--terminal", "omarchy-intel/t7", "--force")
+	out, err := runCapture(t, "task", "start", "42", "--force")
 	if err != nil {
 		t.Fatal(err)
 	}
 	payload := (*requests)[0].payload
-	if payload["machine_id"] != "core-intel" || payload["machine_name"] != "omarchy-intel" || payload["terminal"] != "t7" || payload["force"] != true {
-		t.Fatalf("payload = %#v", payload)
+	want := map[string]any{"machine_id": host, "machine_name": host, "force": true}
+	if fmt.Sprint(payload) != fmt.Sprint(want) {
+		t.Fatalf("payload = %#v, want %#v", payload, want)
 	}
-	if !strings.Contains(out, "Took over from claude · omarchy-m1 t2") {
-		t.Fatalf("output = %q", out)
+	if _, sent := payload["run"]; sent {
+		t.Fatalf("payload = %#v, want no run", payload)
+	}
+	for _, want := range []string{`Started #42 "Ship it" (In Progress) on ` + host + "\n", "Took over from claude · omarchy-m1 · agent prime\n", "Took over from codex · omarchy-intel\n"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("output missing %q:\n%s", want, out)
+		}
 	}
 }
 
-func TestTaskStartMachineMatchesHostAndLocalName(t *testing.T) {
-	calls := stubHC(t, map[string]string{"server status --json": testLocalCoreJSON, "machine ls --json": testMachineLsJSON})
-	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
-		"POST /api/v1/tasks/42/work": fixed(200, `{"task":`+testWorkTaskJSON+`,"stopped":[]}`),
-	})
-	setAgentEnv(t, server.URL)
+func TestTaskStartWithARunButNoMachineFailsBeforeSending(t *testing.T) {
+	setAgentEnv(t, "http://127.0.0.1:1")
+	setRunnerEnv(t, "session:12", "", "omarchy-m3")
 
-	if _, err := runCapture(t, "task", "start", "42", "--terminal", "omarchy-mbp-intel/t3"); err != nil {
-		t.Fatal(err)
+	_, err := runCapture(t, "task", "start", "42")
+	if err == nil || !strings.Contains(err.Error(), "MISSIONBASE_RUNNER_RUN is set (session:12) but MISSIONBASE_RUNNER_MACHINE is empty") {
+		t.Fatalf("err = %v, want the missing machine", err)
 	}
-	if got := (*requests)[0].payload["machine_id"]; got != "core-intel" {
-		t.Fatalf("machine_id by host = %v", got)
-	}
-
-	*calls = nil
-	if _, err := runCapture(t, "task", "start", "42", "--terminal", "omarchy-m3/t9"); err != nil {
-		t.Fatal(err)
-	}
-	if got := (*requests)[1].payload; got["machine_id"] != "core-local" || got["terminal"] != "t9" {
-		t.Fatalf("local machine by name payload = %#v", got)
-	}
-	if strings.Join(*calls, ",") != "server status --json" {
-		t.Fatalf("local machine should not list machines; hc calls = %v", *calls)
+	if code := exitCodeFor(err); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
 	}
 }
 
 func TestTaskStartConflictUsesDistinctExitCode(t *testing.T) {
-	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON})
 	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
 		"POST /api/v1/tasks/42/work": fixed(409, testConflictBodyFmt),
 	})
 	setAgentEnv(t, server.URL)
-	t.Setenv("HC_TERMINAL_ID", "t6b")
 
 	out, err := runCapture(t, "task", "start", "42")
 	if err == nil {
@@ -230,7 +169,7 @@ func TestTaskStartConflictUsesDistinctExitCode(t *testing.T) {
 	if code := exitCodeFor(err); code != exitConflict {
 		t.Fatalf("exit code = %d, want %d", code, exitConflict)
 	}
-	for _, want := range []string{"already running elsewhere", "running: claude · omarchy-intel t7 since 2026-11-12T23:24:15Z", "--force"} {
+	for _, want := range []string{"already running elsewhere", "running: claude · omarchy-intel since 2026-11-12T23:24:15Z", "--force"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error %q missing %q", err, want)
 		}
@@ -265,60 +204,34 @@ func TestAnyHTTP409MapsToConflictExitCode(t *testing.T) {
 	}
 }
 
-func TestTaskStartReportsMissingHC(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+func TestTaskStartArgumentErrors(t *testing.T) {
 	setAgentEnv(t, "http://127.0.0.1:1")
-	t.Setenv("HC_TERMINAL_ID", "t1")
-
-	_, err := runCapture(t, "task", "start", "42")
-	if err == nil || !strings.Contains(err.Error(), "hc is not installed or not on PATH") {
-		t.Fatalf("err = %v, want missing hc", err)
-	}
-	if code := exitCodeFor(err); code != exitHCUnavailable {
-		t.Fatalf("exit code = %d, want %d", code, exitHCUnavailable)
-	}
-}
-
-func TestTaskStartTerminalResolutionErrors(t *testing.T) {
-	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON, "machine ls --json": testMachineLsJSON})
-	setAgentEnv(t, "http://127.0.0.1:1")
-	t.Setenv("HC_TERMINAL_ID", "")
 
 	cases := []struct {
 		args []string
 		want string
-		code int
 	}{
-		{[]string{"task", "start", "42"}, "neither T3CODE_THREAD_ID nor HC_TERMINAL_ID is set", exitHCUnavailable},
-		{[]string{"task", "start", "42", "--terminal", "nowhere/t1"}, "known machines: omarchy-m1, omarchy-intel", exitHCUnavailable},
-		{[]string{"task", "start", "42", "--terminal", "/t1"}, "machine name is empty", 1},
-		{[]string{"task", "start", "42", "--terminal", "m1/"}, "is not a terminal address", 1},
-		{[]string{"task", "start", "42", "--terminal"}, "--terminal requires a value", 1},
-		{[]string{"task", "start", "abc", "--terminal", "t1"}, "task id must be a number", 1},
-		{[]string{"task", "start"}, "usage: missionbase-agent task start", 1},
-		{[]string{"task", "start", "42", "--bogus"}, `unknown task start option "--bogus"`, 1},
+		{[]string{"task", "start", "42", "--terminal", "t1"}, `unknown task start option "--terminal"`},
+		{[]string{"task", "start", "abc"}, "task id must be a number"},
+		{[]string{"task", "start"}, "usage: missionbase-agent task start"},
+		{[]string{"task", "start", "42", "--bogus"}, `unknown task start option "--bogus"`},
 	}
 	for _, tc := range cases {
 		_, err := runCapture(t, tc.args...)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("%v: err = %v, want %q", tc.args, err, tc.want)
 		}
-		if code := exitCodeFor(err); code != tc.code {
-			t.Fatalf("%v: exit code = %d, want %d", tc.args, code, tc.code)
+		if code := exitCodeFor(err); code != 1 {
+			t.Fatalf("%v: exit code = %d, want 1", tc.args, code)
 		}
 	}
 }
 
-func TestHCTimeoutAndFailureMessages(t *testing.T) {
-	dir := t.TempDir()
-	script := filepath.Join(dir, "hc")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho 'server not running' >&2\nexit 2\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
-	_, err := runHC("server", "status", "--json")
-	if err == nil || !strings.Contains(err.Error(), "hc server status --json failed: server not running") {
-		t.Fatalf("err = %v", err)
+func TestRunLabel(t *testing.T) {
+	for run, want := range map[string]string{"session:12": "session 12", "task:803": "task 803", "agent:prime": "agent prime", "": "", " solo ": "solo"} {
+		if got := runLabel(run); got != want {
+			t.Fatalf("runLabel(%q) = %q, want %q", run, got, want)
+		}
 	}
 }
 
@@ -327,7 +240,7 @@ func TestHCTimeoutAndFailureMessages(t *testing.T) {
 func TestTaskStopSendsReasonInAgentMode(t *testing.T) {
 	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
 		"DELETE /api/v1/tasks/42/work": func(r *http.Request) (int, string) {
-			return 200, `{"task":{"id":42,"running":null},"stopped":[{"agent":{"slug":"missionbase-dev"},"machine_id":"core-local","machine_name":"omarchy-m3","terminal":"t6b","reason":"done"}]}`
+			return 200, `{"task":{"id":42,"running":null},"stopped":[{"agent":{"slug":"missionbase-dev"},"machine_id":"runner-m3","machine_name":"omarchy-m3","run":"session:12","reason":"done"}]}`
 		},
 	})
 	setAgentEnv(t, server.URL)
@@ -339,7 +252,7 @@ func TestTaskStopSendsReasonInAgentMode(t *testing.T) {
 	if got := (*requests)[0].payload; len(got) != 1 || got["reason"] != "done" {
 		t.Fatalf("payload = %#v, want reason only", got)
 	}
-	if !strings.Contains(out, "Stopped #42 on omarchy-m3 t6b (done)") {
+	if !strings.Contains(out, "Stopped #42 on omarchy-m3 · session 12 (done)") {
 		t.Fatalf("output = %q", out)
 	}
 
@@ -855,9 +768,7 @@ func TestAgentWorkCommandsShowTheAPIErrorMessage(t *testing.T) {
 		"GET /api/v1/tasks/changes":   fixed(422, `{"error":{"code":"validation_error","message":"since is not a valid cursor","details":{}}}`),
 		"DELETE /api/v1/tasks/8/work": fixed(502, `<html>Bad gateway</html>`),
 	})
-	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON})
 	setAgentEnv(t, server.URL)
-	t.Setenv("HC_TERMINAL_ID", "t1")
 
 	_, err := runCapture(t, "task", "start", "7")
 	if err == nil || err.Error() != "Task is closed; reopen it before starting work (HTTP 422 task_closed)" || exitCodeFor(err) != 1 {
@@ -922,20 +833,18 @@ func TestTaskStatusSessionSendsPlanningMode(t *testing.T) {
 }
 
 func TestTaskNextAndStartTellTheAgentAboutSessionMode(t *testing.T) {
-	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON})
 	task := `{"id":7,"title":"Plan the inbox","status":"planning","status_label":"Planning","planning_mode":"session","project":{"id":9,"name":"Missionbase"}}`
 	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
 		"GET /api/v1/projects/9/tasks/next": fixed(200, `{"has_work":true,"task":`+task+`}`),
 		"POST /api/v1/tasks/7/work":         fixed(200, `{"task":`+task+`,"stopped":[]}`),
 	})
 	setAgentEnv(t, server.URL)
-	t.Setenv("HC_TERMINAL_ID", "t6b")
 
 	out, err := runCapture(t, "task", "next", "--project", "9")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`#7 "Plan the inbox" (Planning · session with me)`, "one-on-one in your T3 thread"} {
+	for _, want := range []string{`#7 "Plan the inbox" (Planning · session with me)`, "one-on-one in the task's chat"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("next output missing %q:\n%s", want, out)
 		}
@@ -944,7 +853,7 @@ func TestTaskNextAndStartTellTheAgentAboutSessionMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`Started #7 "Plan the inbox" (Planning · session with me)`, "Don't ask Questions", "wait for the owner in the thread"} {
+	for _, want := range []string{`Started #7 "Plan the inbox" (Planning · session with me)`, "Don't ask Questions", "wait for the owner and plan it with them there"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("start output missing %q:\n%s", want, out)
 		}

@@ -2352,7 +2352,10 @@ func setAgentEnvNoSlug(t *testing.T, baseURL string) {
 	t.Setenv("MISSIONBASE_BASE_URL", baseURL)
 	t.Setenv("MISSIONBASE_TOKEN", "test-token")
 	t.Setenv("MISSIONBASE_AGENT_SLUG", "")
-	t.Setenv("T3CODE_THREAD_ID", "") // the tests may run inside a T3 thread
+	// The tests may run inside a missionbase-runner run.
+	t.Setenv(envRunnerRun, "")
+	t.Setenv(envRunnerMachine, "")
+	t.Setenv(envRunnerMachineName, "")
 	t.Setenv("MISSIONBASE_AGENT_CREDENTIALS", filepath.Join(t.TempDir(), "credentials"))
 	configPath := filepath.Join(t.TempDir(), "agent-config.json")
 	if err := os.WriteFile(configPath, []byte(`{}`), 0o600); err != nil {
