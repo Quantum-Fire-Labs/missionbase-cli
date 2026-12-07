@@ -1401,9 +1401,7 @@ const projectUsage = `usage: missionbase-agent project [show] [--cwd DIR | --pro
        missionbase-agent project link ID [--cwd DIR] [--force] [--json]
        missionbase-agent project unlink [--cwd DIR] [--json]
        missionbase-agent project default [ID | --clear]
-       missionbase-agent project watch [--terminal tN | --off] [--cwd DIR | --project ID] [--json]
-       missionbase-agent project chat show [ID] [--limit N] [--json]
-       missionbase-agent project chat reply [ID] --body-file PATH [--json]`
+       missionbase-agent project watch [--cwd DIR | --project ID] [--json]`
 
 func projectCommand(args []string) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
@@ -1421,9 +1419,6 @@ func projectCommand(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "watch" {
 		return projectWatchCommand(args[1:])
-	}
-	if len(args) > 0 && args[0] == "chat" {
-		return projectChatCommand(args[1:])
 	}
 	if len(args) > 0 && args[0] == "show" {
 		args = args[1:]
