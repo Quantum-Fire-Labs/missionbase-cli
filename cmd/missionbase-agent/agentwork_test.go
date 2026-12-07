@@ -100,16 +100,38 @@ func TestTaskStartInARunnerRunSendsTheRunAndTheRunnersMachine(t *testing.T) {
 	}
 
 	// Without a machine name, the machine's id stands in for it.
-	setRunnerEnv(t, "task:803", "runner-m3", "")
+	setRunnerEnv(t, "task:42", "runner-m3", "")
 	out, err = runCapture(t, "task", "start", "42", "--force")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = map[string]any{"machine_id": "runner-m3", "machine_name": "runner-m3", "run": "task:803", "force": true}
+	want = map[string]any{"machine_id": "runner-m3", "machine_name": "runner-m3", "run": "task:42", "force": true}
 	if got := (*requests)[1].payload; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("payload = %#v, want %#v", got, want)
 	}
-	if !strings.Contains(out, "on runner-m3 · task 803\n") {
+	if !strings.Contains(out, "on runner-m3 · task 42\n") {
+		t.Fatalf("output = %q", out)
+	}
+}
+
+// A task's own process starting another task records the machine only: the runner gives that process the
+// messages on its own task, so the agent reads the other task's messages itself.
+func TestTaskStartFromAnotherTasksProcessSendsOnlyTheMachine(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"POST /api/v1/tasks/42/work": fixed(200, `{"task":`+testWorkTaskJSON+`,"stopped":[]}`),
+	})
+	setAgentEnv(t, server.URL)
+	setRunnerEnv(t, "task:803", "runner-m3", "omarchy-m3")
+
+	out, err := runCapture(t, "task", "start", "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"machine_id": "runner-m3", "machine_name": "omarchy-m3"}
+	if got := (*requests)[0].payload; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("payload = %#v, want %#v", got, want)
+	}
+	if !strings.Contains(out, `(In Progress) on omarchy-m3`+"\n") {
 		t.Fatalf("output = %q", out)
 	}
 }

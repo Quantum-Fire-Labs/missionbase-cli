@@ -105,6 +105,16 @@ func resolveWorkPlace() (workPlace, error) {
 	return workPlace{MachineID: host, MachineName: host}, nil
 }
 
+// forTask is the place as recorded on that task. A task's own process ("task:803") started by the runner
+// gets the owner's messages on that task as turns; another task it starts there records the machine only,
+// so its agent reads that task's messages itself.
+func (p workPlace) forTask(taskID string) workPlace {
+	if strings.HasPrefix(p.Run, "task:") && p.Run != "task:"+strings.TrimPrefix(strings.TrimSpace(taskID), "#") {
+		p.Run = ""
+	}
+	return p
+}
+
 // runLabel shows a run reference in words: "session:12" is "session 12".
 func runLabel(run string) string {
 	return strings.TrimSpace(strings.Replace(strings.TrimSpace(run), ":", " ", 1))
@@ -660,6 +670,7 @@ func taskStart(args []string) error {
 	if err != nil {
 		return err
 	}
+	place = place.forTask(taskID)
 	body, err := startWork(taskID, place, force, jsonOut)
 	if err != nil {
 		return err
@@ -694,6 +705,7 @@ func startWork(taskID string, place workPlace, force, jsonOut bool) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
+	place = place.forTask(taskID)
 	payload := map[string]any{"machine_id": place.MachineID, "machine_name": place.MachineName}
 	if place.Run != "" {
 		payload["run"] = place.Run
