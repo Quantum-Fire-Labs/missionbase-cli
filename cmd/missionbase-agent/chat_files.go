@@ -1,9 +1,9 @@
 package main
 
-// Files in chats (Missionbase #404). A project chat or DM message can carry
-// files of any type, up to 25 MB each. The readers (`project chat show`,
-// `dm show`) save them under ~/.cache/missionbase/<chats|dms>/<id>/, because
-// agents look at local files more reliably than at links, and say where.
+// Files in chats (Missionbase #404). A DM message can carry files of any
+// type, up to 25 MB each. `dm show` saves them under
+// ~/.cache/missionbase/dms/<id>/, because agents look at local files more
+// reliably than at links, and says where.
 
 import (
 	"encoding/json"
@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // maxChatFileBytes caps a download; the server allows 25 MB per file.
@@ -21,19 +20,6 @@ const maxChatFileBytes int64 = 30 * 1024 * 1024
 type chatFileGroup struct {
 	MessageID int64
 	Files     []answerAttachment
-}
-
-// downloadChatFiles saves each message's files to ~/.cache/missionbase/chats/<project>/.
-// Failures leave the URL to print.
-func downloadChatFiles(projectID string, messages []chatMessage) {
-	groups := make([]chatFileGroup, len(messages))
-	for i, m := range messages {
-		groups[i] = chatFileGroup{MessageID: m.ID, Files: m.Files}
-	}
-	downloadFileGroups("chats", projectID, groups)
-	for i := range messages {
-		messages[i].Files = groups[i].Files
-	}
 }
 
 // downloadFileGroups saves every group's files under the cache's <kind>/<id>
@@ -63,41 +49,6 @@ func downloadFileGroups(kind, id string, groups []chatFileGroup) {
 			file.LocalPath = path
 		}
 	}
-}
-
-// printChatFiles lists a message's saved files, one a line with its name and
-// type, and the URL of any file that couldn't be saved.
-func printChatFiles(files []answerAttachment) {
-	var saved []answerAttachment
-	for _, file := range files {
-		if file.LocalPath != "" {
-			saved = append(saved, file)
-			continue
-		}
-		reason := file.DownloadError
-		if reason == "" {
-			reason = "not downloaded"
-		}
-		fmt.Printf("  Couldn't save %s (%s, %s); open it at %s\n", file.Filename, fileType(file), reason, file.URL)
-	}
-	if len(saved) == 0 {
-		return
-	}
-	them := "them"
-	if len(saved) == 1 {
-		them = "it"
-	}
-	fmt.Printf("  This message includes %s. Look at %s before acting:\n", plural(len(saved), "file"), them)
-	for _, file := range saved {
-		fmt.Printf("    %s (%s): %s\n", file.Filename, fileType(file), file.LocalPath)
-	}
-}
-
-func fileType(file answerAttachment) string {
-	if strings.TrimSpace(file.ContentType) == "" {
-		return "unknown type"
-	}
-	return file.ContentType
 }
 
 // directMessageShow prints a DM chat's JSON, with each message's files saved

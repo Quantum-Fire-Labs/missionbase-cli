@@ -46,7 +46,7 @@ func answerImagesDir(taskID string) (string, error) {
 }
 
 // imageCacheDir is ~/.cache/missionbase/<kind>/<id> (or under $XDG_CACHE_HOME): where
-// answer images (by task), project chat files (by project) and DM files (by chat) are saved.
+// answer images (by task) and DM files (by chat) are saved.
 func imageCacheDir(kind, id string) (string, error) {
 	base := os.Getenv("XDG_CACHE_HOME")
 	if base == "" {

@@ -203,8 +203,8 @@ Missionbase task <id> (…) question <question-id> ("…") reply: <Name>: "…".
   results, screenshots), tag them with their @handle so they're notified;
   `{{cli}} members` lists handles. Messages without a mention don't notify
   anyone. Progress logs don't need a tag.
-- Whenever a message (a task message, a chat reply, a question's context, a
-  review body) mentions another task, link it:
+- Whenever a message (a task message, a DM, a question's context, a review
+  body) mentions another task, link it:
   `[#373 Voice screen](https://dash.missionbase.app/tasks/373)`. Never a bare
   "#373" or "task 373".
 - `{{cli}} task show <id>` prints the whole task as JSON; `{{cli}} task messages <id>`
@@ -229,29 +229,17 @@ your run records: if you move to another terminal, run
 through Review and Ready to Deploy, so the owner's notes and their move to
 Ready to Deploy reach you here.
 Once your run ends (`task stop`, or the work stops), the task's messages go to
-the project's orchestrator instead.
+the agent watching the project instead.
 
-## Project chat and watching (orchestrators)
+## Watching a project
 
-An orchestrator signs its terminal up for the project:
-`{{cli}} project watch --terminal $HC_TERMINAL_ID` (one terminal per
-project; `{{cli}} project watch --off` stops it). When it's idle, the Herdr bridge types in a digest of
-the owner's new tasks, answers, status changes and mentions of you, and the
-owner's project chat messages:
+The agent watching a project gets each new top-level task in it, and the
+owner's messages on tasks nobody is running. An agent run by missionbase-runner
+watches the projects in its `watch` config. `{{cli}} project watch --project <id>`
+shows who watches one.
 
-```text
-Missionbase project <id> (…) chat: <Name>: "…". Reply: …
-```
-
-They're the owner's requests. Read the chat and its images with
-`{{cli}} project chat show <id>` and answer with
-`{{cli}} project chat reply <id> --body-file PATH`. Keep the chat for quick
-asks and status: turn anything sizeable into a task and link it in the reply.
-
-Messages on a task nobody is running arrive as `Missionbase task <id> (…)
-message, no agent on it (Review): …`. Reply on the task, not in the chat; if it
-needs work, move it back to In Progress (or Planning), hand it to an agent and
-run `task start <id> --terminal <its address>`.
+As the watching agent, reply to a message on the task it's on. If the task
+needs work, move it back to In Progress (or Planning) and hand it to an agent.
 
 ## Notes and activity
 
