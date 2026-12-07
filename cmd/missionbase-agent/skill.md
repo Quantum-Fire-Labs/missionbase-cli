@@ -258,8 +258,8 @@ relays the owner's approval) arrive as turns in a missionbase-runner session,
 named as that agent's ("Prime (agent): …"); outside the runner,
 `task messages <id>` shows them. So to steer or follow up with the agent on a
 task or subtask, post on it with `task message`. A turn made only of other
-agents' messages doesn't need a reply: answer when there's something to say,
-not a thanks or an acknowledgment. Your own messages never come back to you. To reach an agent that isn't
+agents' messages doesn't need a reply: answer when there's something to say
+back, and otherwise end as the turn says, so nothing is posted. Your own messages never come back to you. To reach an agent that isn't
 running the task, DM it.
 
 ## Watching a project
