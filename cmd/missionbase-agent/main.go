@@ -3373,6 +3373,15 @@ func taskCreate(args []string) error {
 		if status := payload["status"]; status == "done" || status == "not_doing" {
 			return fmt.Errorf("--start can't start a %s task; leave --status off or use todo, planning or in_progress", status)
 		}
+		// Only the agent a task is assigned to starts it, so a task created with --start is yours.
+		cfg, err := config.LoadAgent()
+		if err != nil {
+			return err
+		}
+		if payload["assign_to_user_id"] != "" || (payload["assign_to_agent_slug"] != "" && payload["assign_to_agent_slug"] != cfg.AgentSlug) {
+			return fmt.Errorf("--start starts your own work on the task, so it can't be assigned to someone else: leave --start off")
+		}
+		payload["assign_to_agent_slug"] = cfg.AgentSlug
 		if place, err = resolveWorkPlace(); err != nil {
 			return err
 		}
@@ -4240,7 +4249,7 @@ Commands:
                                       like tasks ls (--project, then .missionbase/project.json from --cwd or
                                       here, then the machine default; exit 5 when none). --status sets the
                                       starting status (default todo; any key in the project's flow, see
-                                      task status). --start then starts work on
+                                      task status). --start assigns it to you and starts work on
                                       it like task start (in this run, or on this machine), which moves
                                       Backlog or To Do to Planning (--status in_progress builds
                                       already-agreed work), and prints the task start --json response;
@@ -4301,9 +4310,10 @@ Commands:
 
 Agent work (text output by default; --json for scripts):
   task start <task-id> [--force] [--json]
-                                      Start work: assign yourself and record where it runs: the run and
-                                      machine missionbase-runner set ($MISSIONBASE_RUNNER_RUN,
-                                      $MISSIONBASE_RUNNER_MACHINE), else this machine by host name
+                                      Start work on a task assigned to you: records where it runs: the run
+                                      and machine missionbase-runner set ($MISSIONBASE_RUNNER_RUN,
+                                      $MISSIONBASE_RUNNER_MACHINE), else this machine by host name. It never
+                                      changes who a task is assigned to: one that isn't yours is refused
   task stop <task-id> [--reason done|manual|reopened|reassigned] [--json]
                                       Stop your running work (default reason: manual); stays assigned
   task attention <task-id> "reason" [--json]
