@@ -65,11 +65,12 @@ one the project doesn't use. `complete` is no longer a status: use `done`.
    `{{cli}} task create --title "..." --project <project-id> --body-file PATH`.
    Work that's already agreed can start building at once:
    `{{cli}} task create --title "..." --status in_progress --start`.
-2. **Start it:** `{{cli}} task start <id>`. This assigns you, records
-   where the work runs (the machine, and your run when missionbase-runner
+2. **Start it**, when it's assigned to you: `{{cli}} task start <id>`. This
+   records where the work runs (the machine, and your run when missionbase-runner
    started you; the owner's dashboard shows it live) and moves Backlog or To Do
-   to Planning. When handing the task to another agent, have it run
-   `task start <id>` itself, and give it the id.
+   to Planning. It never changes who the task is assigned to: on a task that's
+   unassigned or a person's, it's refused, and you work on it without a
+   recorded run (see Where a task runs).
    Exit code 3 means it's running elsewhere: tell the user.
    `{{cli}} task start <id> --force` takes it over, only if they say so.
 3. **Plan it** with the owner (see Planning). Finish by writing the plan into
@@ -97,6 +98,31 @@ one the project doesn't use. `complete` is no longer a status: use `done`.
 If a task shouldn't go ahead now, move it to Backlog and say why. Once a task's
 work has shipped, a follow-up is a new task that links to it, not more work on
 the old one.
+
+## Where a task runs
+
+A task's assignee and status say who works on it:
+
+- **Unassigned, or assigned to a person:** theirs. They work on it by hand,
+  with whichever agent they're talking to. Nothing starts it on its own, and
+  `task start` is refused. If you're that agent, work on it without a recorded
+  run: read the owner's messages with `{{cli}} task messages <id>` and wait
+  for answers with `{{cli}} task questions <id> --wait`.
+- **Assigned to an agent, in Triage or Backlog:** a draft, or set aside.
+  Nothing runs. Moving a running task there ends its run.
+- **Assigned to an agent, in To Do or In Progress:** missionbase-runner starts
+  that agent on it, headless, when nothing is running it. So assigning a task
+  to an agent and putting it in To Do hands it over; assigning it to the owner,
+  or moving it to Backlog, takes it back and ends the run.
+
+Subtasks follow the same rule. As your own visible breakdown, create them
+unassigned or assigned to yourself and move them yourself. To hand a real
+piece of work to another agent, create the subtask assigned to that agent and
+in progress, with everything it needs in the body:
+`{{cli}} task create --parent <id> --assign-agent SLUG --status in_progress --title "..." --body-file PATH`.
+The runner starts it; when you're run by the runner, you get a turn when it
+goes to Review or Done, or its agent asks something, and a message you post on
+the subtask reaches its agent. A subtask's agent doesn't hand it on further.
 
 ## Planning
 

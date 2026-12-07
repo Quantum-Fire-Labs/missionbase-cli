@@ -276,6 +276,12 @@ func TestTaskCreateStartCreatesThenStartsInTheRunnersRun(t *testing.T) {
 	if create.payload["status"] != "in_progress" {
 		t.Fatalf("create payload = %#v, --start must keep --status in_progress", create.payload)
 	}
+	if create.payload["assign_to_agent_slug"] != "missionbase-dev" {
+		t.Fatalf("create payload = %#v, --start must assign the task to the acting agent", create.payload)
+	}
+	if _, err := runCapture(t, "task", "create", "--title", "Theirs", "--project", "5", "--assign-agent", "other", "--start"); err == nil || !strings.Contains(err.Error(), "can't be assigned to someone else") {
+		t.Fatalf("err = %v, want --start refused with another assignee", err)
+	}
 	want := map[string]any{"machine_id": "runner-m3", "machine_name": "omarchy-m3", "run": "session:12"}
 	if fmt.Sprint(work.payload) != fmt.Sprint(want) || work.slug != "missionbase-dev" {
 		t.Fatalf("work payload = %#v slug %q, want %#v", work.payload, work.slug, want)
