@@ -229,7 +229,7 @@ your run records: if you move to another terminal, run
 through Review and Ready to Deploy, so the owner's notes and their move to
 Ready to Deploy reach you here.
 Once your run ends (`task stop`, or the work stops), the task's messages go to
-the project's orchestrator instead.
+the agent watching the project instead.
 
 ## Watching a project
 
