@@ -53,7 +53,7 @@ missionbase task participants add <id> --user @handle
   (`missionbase projects task-statuses <project-id>` lists them). `complete` is
   no longer a status: use `done`. To Do is the queue agents plan from;
   `missionbase task status <id> todo --session` has it planned one-on-one with
-  the person in a Herdr tab instead of through Questions.
+  the person in the task's chat instead of through Questions.
 - `missionbase task create --title "..." --deadline YYYY-MM-DD --status todo --attach PATH`
   sets more at once; `missionbase task create --title "..." --start-on YYYY-MM-DD`
   makes a Backlog task that moves to To Do that day.

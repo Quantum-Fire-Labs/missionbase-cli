@@ -13,8 +13,7 @@ import (
 //
 // A project's watcher is its orchestrator: the agent the owner's messages go
 // to when nobody runs a task. missionbase-runner signs its agents up from the
-// `watch` key in its config (PUT /api/v1/projects/:id/watch, terminal
-// "runner"). `project watch` shows who watches a project
+// `watch` key in its config (PUT /api/v1/projects/:id/watch). `project watch` shows who watches a project
 // (GET /api/v1/projects/:id/watch).
 
 const projectWatchUsage = `usage: missionbase-agent project watch [--cwd DIR | --project ID] [--json]
@@ -33,8 +32,7 @@ type projectWatchResponse struct {
 			Name string `json:"name"`
 			Slug string `json:"slug"`
 		} `json:"agent"`
-		Terminal string `json:"terminal"`
-		Machine  struct {
+		Machine struct {
 			Name string `json:"name"`
 		} `json:"machine"`
 		Listening bool   `json:"listening"`
@@ -93,7 +91,7 @@ func watchPath(projectID string) string {
 	return "/api/v1/projects/" + url.PathEscape(projectID) + "/watch"
 }
 
-// describeWatch reads "Project 5 Missionbase is watched by Claude (claude), runner on omarchy-m3,
+// describeWatch reads "Project 5 Missionbase is watched by Claude (claude) on omarchy-m3,
 // listening, since 2026-11-19 00:00".
 func describeWatch(projectID string, response projectWatchResponse) string {
 	project := "Project " + projectID
@@ -112,15 +110,14 @@ func describeWatch(projectID string, response projectWatchResponse) string {
 			who += " (" + w.Agent.Slug + ")"
 		}
 	}
-	where := w.Terminal
 	if w.Machine.Name != "" {
-		where += " on " + w.Machine.Name
+		who += " on " + w.Machine.Name
 	}
 	state := "not heard from"
 	if w.Listening {
 		state = "listening"
 	}
-	line := fmt.Sprintf("%s is watched by %s, %s, %s", project, who, where, state)
+	line := fmt.Sprintf("%s is watched by %s, %s", project, who, state)
 	if w.Since != "" {
 		line += ", since " + localTime(w.Since)
 	}

@@ -233,12 +233,12 @@ func TestTaskCreateRejectsBadProjectArguments(t *testing.T) {
 	server, requests := recordServer(t, nil)
 	setAgentEnv(t, server.URL)
 	cases := map[string][]string{
-		"use only one of --cwd or --project":             {"--project", "5", "--cwd", t.TempDir()},
-		"--project must be a project id":                 {"--project", "abc"},
-		"--project requires a project id":                {"--project"},
-		"--cwd requires a directory":                     {"--cwd"},
-		"is not a directory":                             {"--cwd", filepath.Join(t.TempDir(), "missing")},
-		"--terminal and --force only apply with --start": {"--project", "5", "--terminal", "t7"},
+		"use only one of --cwd or --project": {"--project", "5", "--cwd", t.TempDir()},
+		"--project must be a project id":     {"--project", "abc"},
+		"--project requires a project id":    {"--project"},
+		"--cwd requires a directory":         {"--cwd"},
+		"is not a directory":                 {"--cwd", filepath.Join(t.TempDir(), "missing")},
+		"--terminal":                         {"--project", "5", "--start", "--terminal", "t7"},
 	}
 	for want, args := range cases {
 		_, err := runCapture(t, append([]string{"task", "create", "--title", "New work"}, args...)...)
@@ -246,7 +246,7 @@ func TestTaskCreateRejectsBadProjectArguments(t *testing.T) {
 			t.Fatalf("%v: err = %v, want %q", args, err, want)
 		}
 	}
-	if _, err := runCapture(t, "task", "create", "--title", "New work", "--project", "5", "--force"); err == nil || !strings.Contains(err.Error(), "only apply with --start") {
+	if _, err := runCapture(t, "task", "create", "--title", "New work", "--project", "5", "--force"); err == nil || !strings.Contains(err.Error(), "--force only applies with --start") {
 		t.Fatalf("--force without --start: err = %v", err)
 	}
 	if len(*requests) != 0 {
@@ -256,15 +256,14 @@ func TestTaskCreateRejectsBadProjectArguments(t *testing.T) {
 
 // ---- task create --start ----
 
-func TestTaskCreateStartCreatesThenStartsOnTheHCTerminal(t *testing.T) {
-	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON})
-	workResponse := `{"task":{"id":77,"title":"New work","status":"planning","status_label":"Planning","running":{"agent":{"type":"Agent","slug":"missionbase-dev"},"machine_id":"core-local","machine_name":"omarchy-m3","terminal":"t6b"}},"stopped":[]}`
+func TestTaskCreateStartCreatesThenStartsInTheRunnersRun(t *testing.T) {
+	workResponse := `{"task":{"id":77,"title":"New work","status":"planning","status_label":"Planning","running":{"agent":{"type":"Agent","slug":"missionbase-dev"},"machine_id":"runner-m3","machine_name":"omarchy-m3","run":"session:12"}},"stopped":[]}`
 	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
 		"POST /api/v1/tasks":         fixed(201, testCreatedTaskJSON),
 		"POST /api/v1/tasks/77/work": fixed(200, workResponse),
 	})
 	setAgentEnv(t, server.URL)
-	t.Setenv("HC_TERMINAL_ID", "t6b")
+	setRunnerEnv(t, "session:12", "runner-m3", "omarchy-m3")
 
 	out, err := runCapture(t, "task", "create", "--title", "New work", "--project", "5", "--status", "in_progress", "--start", "--json")
 	if err != nil {
@@ -277,7 +276,7 @@ func TestTaskCreateStartCreatesThenStartsOnTheHCTerminal(t *testing.T) {
 	if create.payload["status"] != "in_progress" {
 		t.Fatalf("create payload = %#v, --start must keep --status in_progress", create.payload)
 	}
-	want := map[string]any{"machine_id": "core-local", "machine_name": "omarchy-m3", "terminal": "t6b"}
+	want := map[string]any{"machine_id": "runner-m3", "machine_name": "omarchy-m3", "run": "session:12"}
 	if fmt.Sprint(work.payload) != fmt.Sprint(want) || work.slug != "missionbase-dev" {
 		t.Fatalf("work payload = %#v slug %q, want %#v", work.payload, work.slug, want)
 	}
@@ -293,61 +292,49 @@ func TestTaskCreateStartCreatesThenStartsOnTheHCTerminal(t *testing.T) {
 	}
 }
 
-func TestTaskCreateStartOnARemoteTerminalWithForce(t *testing.T) {
-	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON, "machine ls --json": testMachineLsJSON})
+func TestTaskCreateStartOutsideTheRunnerSendsOnlyTheMachineWithForce(t *testing.T) {
 	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
 		"POST /api/v1/tasks":         fixed(201, testCreatedTaskJSON),
 		"POST /api/v1/tasks/77/work": fixed(200, `{"task":{"id":77},"stopped":[]}`),
 	})
 	setAgentEnv(t, server.URL)
-	t.Setenv("HC_TERMINAL_ID", "")
+	host, _ := os.Hostname()
 
-	if _, err := runCapture(t, "task", "create", "--title", "New work", "--project", "5", "--start", "--terminal", "omarchy-intel/t7", "--force"); err != nil {
+	if _, err := runCapture(t, "task", "create", "--title", "New work", "--project", "5", "--start", "--force"); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"machine_id": "core-intel", "machine_name": "omarchy-intel", "terminal": "t7", "force": true}
+	want := map[string]any{"machine_id": host, "machine_name": host, "force": true}
 	if got := (*requests)[1].payload; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("work payload = %#v, want %#v", got, want)
 	}
 }
 
-func TestTaskCreateStartWithoutATerminalCreatesNothing(t *testing.T) {
+func TestTaskCreateStartWithARunButNoMachineCreatesNothing(t *testing.T) {
 	server, requests := recordServer(t, nil)
 	setAgentEnv(t, server.URL)
-	t.Setenv("HC_TERMINAL_ID", "")
+	setRunnerEnv(t, "session:12", "", "")
 
 	_, err := runCapture(t, "task", "create", "--title", "New work", "--project", "5", "--start")
-	if err == nil || exitCodeFor(err) != exitHCUnavailable || !strings.Contains(err.Error(), "nor HC_TERMINAL_ID is set") {
-		t.Fatalf("err = %v (exit %d), want exit 4", err, exitCodeFor(err))
-	}
-
-	t.Setenv("HC_TERMINAL_ID", "t6b")
-	original := runHC
-	runHC = func(args ...string) ([]byte, error) { return nil, fmt.Errorf("hc is not installed or not on PATH") }
-	t.Cleanup(func() { runHC = original })
-	_, err = runCapture(t, "task", "create", "--title", "New work", "--project", "5", "--start")
-	if err == nil || exitCodeFor(err) != exitHCUnavailable || !strings.Contains(err.Error(), "hc is not installed") {
-		t.Fatalf("err = %v (exit %d), want exit 4", err, exitCodeFor(err))
+	if err == nil || exitCodeFor(err) != 1 || !strings.Contains(err.Error(), "MISSIONBASE_RUNNER_MACHINE is empty") {
+		t.Fatalf("err = %v (exit %d), want exit 1", err, exitCodeFor(err))
 	}
 	if len(*requests) != 0 {
-		t.Fatalf("requests = %#v, want none: no task may be created when the terminal can't be resolved", *requests)
+		t.Fatalf("requests = %#v, want none: no task may be created when the run's machine is missing", *requests)
 	}
 }
 
 func TestTaskCreateStartConflictPrintsTheCreatedTaskAndExits3(t *testing.T) {
-	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON})
 	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
 		"POST /api/v1/tasks":         fixed(201, testCreatedTaskJSON),
 		"POST /api/v1/tasks/77/work": fixed(409, testConflictBodyFmt),
 	})
 	setAgentEnv(t, server.URL)
-	t.Setenv("HC_TERMINAL_ID", "t6b")
 
 	out, err := runCapture(t, "task", "create", "--title", "New work", "--project", "5", "--start")
 	if err == nil || exitCodeFor(err) != exitConflict {
 		t.Fatalf("err = %v (exit %d), want exit 3", err, exitCodeFor(err))
 	}
-	for _, want := range []string{"created task #77 but did not start it", "running: claude · omarchy-intel t7", "pass --force"} {
+	for _, want := range []string{"created task #77 but did not start it", "running: claude · omarchy-intel", "pass --force"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("err = %v, want %q", err, want)
 		}
@@ -358,13 +345,11 @@ func TestTaskCreateStartConflictPrintsTheCreatedTaskAndExits3(t *testing.T) {
 }
 
 func TestTaskCreateStartFailureKeepsTheExitCodeOfOtherErrors(t *testing.T) {
-	stubHC(t, map[string]string{"server status --json": testLocalCoreJSON})
 	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
 		"POST /api/v1/tasks":         fixed(201, testCreatedTaskJSON),
 		"POST /api/v1/tasks/77/work": fixed(403, `{"error":{"code":"forbidden","message":"Missing tasks:assign permission"}}`),
 	})
 	setAgentEnv(t, server.URL)
-	t.Setenv("HC_TERMINAL_ID", "t6b")
 
 	_, err := runCapture(t, "task", "create", "--title", "New work", "--project", "5", "--start")
 	if err == nil || exitCodeFor(err) != 1 || !strings.Contains(err.Error(), "created task #77 but did not start it: Missing tasks:assign permission (HTTP 403 forbidden)") {
@@ -377,7 +362,7 @@ func TestTaskCreateHelpShowsStartAndProjectResolution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"[--project ID | --cwd DIR]", "[--status KEY]", "--start [--terminal [machine/]tN] [--force] [--json]"} {
+	for _, want := range []string{"[--project ID | --cwd DIR]", "[--status KEY]", "--start [--force] [--json]"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("help = %q, want %q", out, want)
 		}

@@ -1937,7 +1937,7 @@ Commands:
                                       flow decides which are allowed (simple: backlog, todo, planning,
                                       in_progress, done, not_doing; software: all); projects
                                       task-statuses <project-id> lists them. todo --session has it planned
-                                      one-on-one with you in a Herdr tab instead of through Questions
+                                      one-on-one with you in the task's chat instead of through Questions
   task complete <task-id>             Mark a task done as the current user (same as task status <id> done)
   task message <task-id> --body TEXT  Add a task discussion message
   task assign <task-id> --user ID|@mention

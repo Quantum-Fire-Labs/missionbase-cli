@@ -41,7 +41,7 @@ func TestSkillNamesTheWrapperOnPath(t *testing.T) {
 
 	t.Setenv("MISSIONBASE_AGENT_SLUG", "claude")
 	stdout := captureStdout(t, func() { _ = run([]string{"--skill"}) })
-	if !strings.Contains(stdout, "missionbase-claude task start <id>` from your T3 thread") || strings.Contains(stdout, "missionbase-agent task") {
+	if !strings.Contains(stdout, "missionbase-claude task start <id>`. This assigns you") || strings.Contains(stdout, "missionbase-agent task") {
 		t.Fatalf("with the claude wrapper on PATH, --skill should name missionbase-claude:\n%s", stdout)
 	}
 

@@ -2,7 +2,7 @@ package main
 
 // Question threads (Missionbase #719): every question is a thread. The owner
 // picks an option (which resolves it), marks it resolved, or replies in it;
-// their replies are typed into the agent's terminal by the Herdr bridge. The
+// their replies reach the agent that runs the task. The
 // agent answers with task question reply (with --option for a follow-up that
 // gives new options) and records what a conversation decided with task
 // question resolve. A resolved thread stays closed (#728): news goes in a new
@@ -41,7 +41,7 @@ const taskPostUpdateUsage = `usage: missionbase-agent task post-update <task-id>
   Posts news for the owner (deployed, blocked, done) as a new update thread on the task, instead of in a
   resolved question's thread. TITLE is its headline (at most 10,000 characters); the body (Markdown) is
   its first message and defaults to the title. It starts resolved; if the owner replies in it, their
-  message is typed into your terminal and you answer with task question reply.`
+  message reaches you and you answer with task question reply.`
 
 // threadMessage is one message in a question's thread, oldest first.
 type threadMessage struct {

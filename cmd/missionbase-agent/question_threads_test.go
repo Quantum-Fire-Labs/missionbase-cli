@@ -385,14 +385,14 @@ func TestTaskQuestionsWaitReturnsWhenOneOfSeveralIsAnswered(t *testing.T) {
 	assertContainsAll(t, out, "#42: 2 questions, 1 open\n", "[answered, id 2]", "[open, id 3]", "1 question still open; wait again with")
 }
 
-// The still-open hint (#758): a task whose run records a terminal gets its replies typed there, and
+// The still-open hint (#758, #803): a task that runs in a runner's run gets its replies there as a turn, and
 // reading them with --wait takes them from it, so the hint says to wait there instead.
-func TestTaskQuestionsWaitPointsToTheRunsTerminalWhileQuestionsStayOpen(t *testing.T) {
+func TestTaskQuestionsWaitPointsToTheRunnersRunWhileQuestionsStayOpen(t *testing.T) {
 	shortPolls(t)
 	polls := 0
 	server, _ := recordServer(t, map[string]func(*http.Request) (int, string){
 		"GET /api/v1/tasks/42": func(*http.Request) (int, string) {
-			return 200, `{"id":42,"running":{"agent":{"slug":"claude"},"machine_id":"m","machine_name":"omarchy-m3","terminal":"t1yx","since":"2026-12-04T06:10:12Z","stale":false}}`
+			return 200, `{"id":42,"running":{"agent":{"slug":"claude"},"machine_id":"m","machine_name":"omarchy-m3","run":"session:12","since":"2026-12-04T06:10:12Z","stale":false}}`
 		},
 		"GET /api/v1/tasks/42/questions": func(*http.Request) (int, string) {
 			polls++
@@ -408,9 +408,9 @@ func TestTaskQuestionsWaitPointsToTheRunsTerminalWhileQuestionsStayOpen(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertContainsAll(t, out, "1 question still open. The owner's replies are typed into t1yx, the terminal this task's run records: wait for them there, not with --wait")
+	assertContainsAll(t, out, "1 question still open. The owner's replies come to this run (session 12) as a turn: wait for them there, not with --wait")
 	if strings.Contains(out, "wait again with") {
-		t.Fatalf("told an agent with a terminal to wait again:\n%s", out)
+		t.Fatalf("told an agent in a runner's run to wait again:\n%s", out)
 	}
 }
 

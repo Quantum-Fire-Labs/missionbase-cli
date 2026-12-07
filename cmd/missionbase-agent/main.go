@@ -74,8 +74,6 @@ func run(args []string) error {
 		return listen(args[1:])
 	case "dm":
 		return directMessage(args[1:])
-	case "terminal":
-		return terminalCommand(args[1:])
 	case "wake", "wakes":
 		return wakeCommand(args[1:])
 	case "agent":
@@ -2522,7 +2520,7 @@ func members(args []string) error {
 
 func task(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: missionbase-agent task show <task-id> OR missionbase-agent task create --title TITLE [--project ID | --cwd DIR] [--status KEY] [--start [--terminal [machine/]tN] [--force]] [--deadline YYYY-MM-DD] [--assign-agent slug | --assign-user ID|@mention] [--body-file PATH] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task update <task-id> [--title TITLE] [--body-file PATH] [--deadline YYYY-MM-DD | --no-deadline] OR missionbase-agent task assign <task-id> (--user ID|@mention | --agent slug) OR missionbase-agent task unassign <task-id> (--user ID|@mention | --agent slug | --self) OR missionbase-agent task message <task-id> --body-file PATH [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task status <task-id> <status> [--session | --questions] OR missionbase-agent task move <task-id> --project PROJECT_ID OR missionbase-agent task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH) OR missionbase-agent task messages <task-id> [--limit N] OR missionbase-agent task participants <list|add> <task-id> [--user ID|@mention | --agent slug]")
+		return fmt.Errorf("usage: missionbase-agent task show <task-id> OR missionbase-agent task create --title TITLE [--project ID | --cwd DIR] [--status KEY] [--start [--force]] [--deadline YYYY-MM-DD] [--assign-agent slug | --assign-user ID|@mention] [--body-file PATH] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task update <task-id> [--title TITLE] [--body-file PATH] [--deadline YYYY-MM-DD | --no-deadline] OR missionbase-agent task assign <task-id> (--user ID|@mention | --agent slug) OR missionbase-agent task unassign <task-id> (--user ID|@mention | --agent slug | --self) OR missionbase-agent task message <task-id> --body-file PATH [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task status <task-id> <status> [--session | --questions] OR missionbase-agent task move <task-id> --project PROJECT_ID OR missionbase-agent task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH) OR missionbase-agent task messages <task-id> [--limit N] OR missionbase-agent task participants <list|add> <task-id> [--user ID|@mention | --agent slug]")
 	}
 
 	if alwaysJSONTaskCommands[args[0]] {
@@ -3194,14 +3192,14 @@ func normalizeReviewItems(items []reviewItem) error {
 }
 
 const taskCreateUsage = `usage: missionbase-agent task create --title TITLE [--project ID | --cwd DIR] [--parent TASK-ID] [--status KEY] [--deadline YYYY-MM-DD] [--start-on YYYY-MM-DD] [--recurring daily|weekdays|weekly|bi_weekly|monthly] [--assign-agent slug | --assign-user ID|@mention] [--body-file PATH] [--participant-user ID|@mention] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] [--json]
-       missionbase-agent task create --title TITLE ... --start [--terminal [machine/]tN] [--force] [--json]`
+       missionbase-agent task create --title TITLE ... --start [--force] [--json]`
 
 func taskCreate(args []string) error {
 	payload := map[string]string{}
 	var participantUsers []string
 	var attaches, blobs []string
 	var pf projectFlags
-	start, force, terminalSpec, terminalSet := false, false, "", false
+	start, force := false, false
 
 	for i := 0; i < len(args); i++ {
 		if handled, err := pf.parse(args, &i); handled {
@@ -3213,12 +3211,6 @@ func taskCreate(args []string) error {
 		switch args[i] {
 		case "--start":
 			start = true
-		case "--terminal":
-			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
-				return fmt.Errorf("--terminal requires a value like t7 or machine/t7")
-			}
-			terminalSpec, terminalSet = args[i+1], true
-			i++
 		case "--force":
 			force = true
 		case "--json":
@@ -3344,8 +3336,8 @@ func taskCreate(args []string) error {
 	if payload["assign_to_agent_slug"] != "" && payload["assign_to_user_id"] != "" {
 		return fmt.Errorf("use only one of --assign-agent or --assign-user")
 	}
-	if !start && (terminalSet || force) {
-		return fmt.Errorf("--terminal and --force only apply with --start")
+	if !start && force {
+		return fmt.Errorf("--force only applies with --start")
 	}
 	if payload["start_on"] != "" {
 		// A start date keeps the task in Backlog until that day (the server defaults the status to backlog).
@@ -3374,15 +3366,14 @@ func taskCreate(args []string) error {
 
 	// With --start, starting work moves a Backlog or To Do task to Planning; a
 	// Planning or In Progress --status (work already agreed) is kept. A closed
-	// status can't be started. The terminal is resolved before anything is
-	// created, so an hc failure leaves no task behind.
-	var machine hcMachine
-	var terminal string
+	// status can't be started. Where the work runs is read before anything
+	// is created, so a failure there leaves no task behind.
+	var place workPlace
 	if start {
 		if status := payload["status"]; status == "done" || status == "not_doing" {
 			return fmt.Errorf("--start can't start a %s task; leave --status off or use todo, planning or in_progress", status)
 		}
-		if machine, terminal, err = resolveWorkTerminal(terminalSpec); err != nil {
+		if place, err = resolveWorkPlace(); err != nil {
 			return err
 		}
 	}
@@ -3428,7 +3419,7 @@ func taskCreate(args []string) error {
 	}
 
 	if start {
-		startBody, err := startWork(createdID, machine, terminal, force, false)
+		startBody, err := startWork(createdID, place, force, false)
 		if err != nil {
 			fmt.Println(string(responseBody)) // the task exists; show it so its id isn't lost
 			return fmt.Errorf("created task #%s but did not start it: %w", createdID, err)
@@ -4193,13 +4184,6 @@ Commands:
                                       Start/send a DM to a user or agent
   dm send --chat <chat-id> --body-file PATH
                                       Reply in an existing DM chat
-  terminal register [--terminal [machine/]tN] [--json]
-                                      Register this agent's Herdr terminal (default: $HC_TERMINAL_ID on
-                                      this machine, sent as machine/tN) so the Herdr bridge there types
-                                      new DMs into it. Run it at session start. Exit 4 if hc can't
-                                      resolve the terminal
-  terminal clear [--json]             Forget this agent's registered terminal
-  terminal show [--json]              Show this agent's registered terminal
   wake add (--at TIME | --in DURATION | --every REPEAT) [--task ID] [--agent SLUG] [--name NAME]
       [--quiet TEXT] [--background [--cli agy|claude] [--model M] [--effort E] [--cwd DIR]
       [--permission-mode MODE] [--arg ARG ...]] [--json] NOTE
@@ -4251,17 +4235,16 @@ Commands:
   task create --title TITLE [--project ID | --cwd DIR] [--parent TASK-ID] [--status KEY] [--deadline YYYY-MM-DD]
       [--start-on YYYY-MM-DD] [--recurring daily|weekdays|weekly|bi_weekly|monthly] [--assign-agent slug | --assign-user ID|@mention]
       [--body-file PATH] [--participant-user ID|@mention] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]
-      [--start [--terminal [machine/]tN] [--force]] [--json]
+      [--start [--force]] [--json]
                                       Create a task and print the created task JSON. The project resolves
                                       like tasks ls (--project, then .missionbase/project.json from --cwd or
                                       here, then the machine default; exit 5 when none). --status sets the
                                       starting status (default todo; any key in the project's flow, see
                                       task status). --start then starts work on
-                                      it like task start (default: this T3 thread), which moves
+                                      it like task start (in this run, or on this machine), which moves
                                       Backlog or To Do to Planning (--status in_progress builds
                                       already-agreed work), and prints the task start --json response;
-                                      exit 3 if it's running elsewhere, 4 if hc can't resolve the terminal
-                                      (nothing is created). --recurring makes completing the task create
+                                      exit 3 if it's running elsewhere. --recurring makes completing the task create
                                       the next one; a deadline is optional (the next one's moves by the
                                       interval). --start-on creates it in Backlog until that day: at
                                       05:00 the owner's time it moves to To Do (not with --start)
@@ -4287,7 +4270,7 @@ Commands:
                                       review, ready_to_deploy, deployed, done, not_doing. The project's flow
                                       decides which are allowed (simple: backlog, todo, planning, in_progress,
                                       done, not_doing; software: all); projects task-statuses <project-id> lists them.
-                                      todo --session: to be planned one-on-one with the owner in a Herdr tab
+                                      todo --session: to be planned one-on-one with the owner in the task's chat
                                       (no Questions); --questions: through Questions (the default). Also planning
   task block <task-id> [--by TASK-ID ...] [--note TEXT]
                                       Block a task (software flow) on other tasks, a note, or both. It goes back
@@ -4305,6 +4288,8 @@ Commands:
                                       Ready to Deploy (you get a task chat message), merge it into master and
                                       deploy it, then set it to deployed once it's live
   task messages <task-id> [--limit N] Show task discussion messages
+                                      (for a task you run outside missionbase-runner, marks the owner's
+                                      waiting messages delivered)
   task comments <task-id> [--limit N] Legacy alias for task messages
   task participants list <task-id>    List task participants
   task participants add <task-id> --user ID|@mention
@@ -4314,11 +4299,12 @@ Commands:
   task show through task participants, projects create and projects update always print the server's JSON (task
   create: {"task": {...}}, read .task.id); they accept --json and print the same thing either way.
 
-Agent work (text output by default; --json for scripts and the Herdr panel):
-  task start <task-id> [--terminal [machine/]tN] [--force] [--json]
-                                      Start work: assign yourself and record where it runs
-                                      (default: this T3 thread, else $HC_TERMINAL_ID)
-  task stop <task-id> [--reason done|manual|reopened|reassigned|terminal_gone|agent_exited] [--json]
+Agent work (text output by default; --json for scripts):
+  task start <task-id> [--force] [--json]
+                                      Start work: assign yourself and record where it runs: the run and
+                                      machine missionbase-runner set ($MISSIONBASE_RUNNER_RUN,
+                                      $MISSIONBASE_RUNNER_MACHINE), else this machine by host name
+  task stop <task-id> [--reason done|manual|reopened|reassigned] [--json]
                                       Stop your running work (default reason: manual); stays assigned
   task attention <task-id> "reason" [--json]
   task attention <task-id> --body-file PATH [--json]
@@ -4338,8 +4324,8 @@ Agent work (text output by default; --json for scripts and the Herdr panel):
                                       resolved or dismissed, or the owner replies in a question's thread;
                                       then print those questions with their threads
                                       (exit 6 on timeout; DURATION like 90s, 10m, 1h or seconds).
-                                      For a task with no terminal on its run: with task start --terminal the
-                                      owner's replies are typed into it, and reading them here takes them from it
+                                      For work outside missionbase-runner: in a runner session the owner's
+                                      replies arrive as turns, and reading them here takes them from it
   task answer <task-id> <question-id> "answer" [--option N] [--source TEXT] [--json]
   task answer <task-id> --file PATH [--source TEXT] [--json]
                                       Record answers the owner gave elsewhere, in their words
@@ -4349,7 +4335,7 @@ Agent work (text output by default; --json for scripts and the Herdr panel):
                                       Dismiss questions that no longer need an answer
   task question reply <task-id> <question-id> (--body-file PATH | --body TEXT) [--option TEXT]... [--reopen] [--json]
                                       Reply in a question's thread (each question is a thread; the owner's
-                                      replies there are typed into your terminal). --option (repeatable,
+                                      replies there reach you as turns or with task questions). --option (repeatable,
                                       1-4, each up to 500 characters) makes it a follow-up: the options
                                       replace the question's. A resolved thread stays closed: post news with
                                       task post-update. --reopen posts in a resolved thread anyway and
@@ -4361,8 +4347,8 @@ Agent work (text output by default; --json for scripts and the Herdr panel):
   task post-update <task-id> TITLE [--body-file PATH | --body TEXT] [--json]
                                       Post news (deployed, blocked, done) as a new update thread, not in a
                                       resolved question's thread. The body is its first message (default:
-                                      the title). It starts resolved; the owner's replies in it are typed
-                                      into your terminal and you answer with task question reply
+                                      the title). It starts resolved; the owner's replies in it reach
+                                      you like any thread reply and you answer with task question reply
   task next [--cwd DIR | --project ID] [--json]
                                       Next To Do task (the queue to plan) here that is free or yours and
                                       not running; task start moves it to Planning
@@ -4386,8 +4372,8 @@ Agent work (text output by default; --json for scripts and the Herdr panel):
                                       watches the projects in its "watch" config
   Project resolution: --project, then the nearest .missionbase/project.json (project_id)
   from --cwd or the current folder, then the machine default. Exit codes: 3 = HTTP 409
-  conflict, 4 = hc missing or could not resolve the terminal, 5 = no project resolved, 6 = task
-  questions --wait timed out, 1 = any other error.
+  conflict, 5 = no project resolved, 6 = task questions --wait timed out, 1 = any other
+  error.
 
   discussion show <discussion-id> [--limit N]
                                       Show a discussion by canonical discussion id

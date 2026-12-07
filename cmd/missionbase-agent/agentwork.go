@@ -5,22 +5,17 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"text/tabwriter"
-	"time"
 
 	"github.com/Quantum-Fire-Labs/missionbase-cli/internal/config"
 	"github.com/Quantum-Fire-Labs/missionbase-cli/internal/httpclient"
@@ -30,7 +25,6 @@ import (
 // Exit codes. Everything not listed here exits 1.
 const (
 	exitConflict          = 3 // HTTP 409, e.g. task start while work runs elsewhere
-	exitHCUnavailable     = 4 // hc is missing, failed, or could not resolve the machine/terminal
 	exitProjectUnresolved = 5 // no --project, .missionbase/project.json or default project
 	exitWaitTimeout       = 6 // task questions --wait timed out with questions still open
 )
@@ -64,167 +58,81 @@ func exitCodeFor(err error) int {
 	return 1
 }
 
-var validStopReasons = []string{"done", "manual", "reopened", "reassigned", "terminal_gone", "agent_exited"}
+var validStopReasons = []string{"done", "manual", "reopened", "reassigned"}
 
-// ---- hc ----------------------------------------------------------------------
+// ---- where work runs -------------------------------------------------------------
 
-const hcTimeout = 3 * time.Second
+// missionbase-runner sets these for the processes it starts: the run's
+// reference (session:12, task:803, agent:prime) and the runner's machine.
+const (
+	envRunnerRun         = "MISSIONBASE_RUNNER_RUN"
+	envRunnerMachine     = "MISSIONBASE_RUNNER_MACHINE"
+	envRunnerMachineName = "MISSIONBASE_RUNNER_MACHINE_NAME"
+)
 
-// runHC runs `hc <args>` and returns stdout. Tests replace it.
-var runHC = func(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), hcTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "hc", args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return nil, fmt.Errorf("hc is not installed or not on PATH")
-		}
-		if ctx.Err() == context.DeadlineExceeded {
-			return nil, fmt.Errorf("hc %s timed out after %s; is the hc server running?", strings.Join(args, " "), hcTimeout)
-		}
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return nil, fmt.Errorf("hc %s failed: %s", strings.Join(args, " "), msg)
-		}
-		return nil, fmt.Errorf("hc %s failed: %w", strings.Join(args, " "), err)
-	}
-	return out, nil
+// workPlace is where a task's work runs: the machine, and the runner's run
+// when missionbase-runner started this process.
+type workPlace struct {
+	MachineID   string
+	MachineName string
+	Run         string
 }
 
-type hcMachine struct {
-	ID   string // hc core id
-	Name string
+// label reads "omarchy-m3 · session 12", or "omarchy-m3" with no run.
+func (p workPlace) label() string {
+	return placeLabel(p.MachineName, p.MachineID, p.Run)
 }
 
-func hcLocalCore() (hcMachine, error) {
-	out, err := runHC("server", "status", "--json")
-	if err != nil {
-		return hcMachine{}, err
-	}
-	var status struct {
-		Core struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"core"`
-	}
-	if err := json.Unmarshal(out, &status); err != nil {
-		return hcMachine{}, fmt.Errorf("could not read `hc server status --json`: %w", err)
-	}
-	if status.Core.ID == "" {
-		return hcMachine{}, fmt.Errorf("`hc server status --json` did not include core.id")
-	}
-	return hcMachine{ID: status.Core.ID, Name: status.Core.Name}, nil
-}
-
-// hcFindMachine resolves a machine as named on this core (`hc machine ls`) to
-// its core id. It matches name, host, target, then id.
-func hcFindMachine(name string) (hcMachine, error) {
-	out, err := runHC("machine", "ls", "--json")
-	if err != nil {
-		return hcMachine{}, err
-	}
-	var listing struct {
-		Machines []struct {
-			ID     string `json:"id"`
-			Name   string `json:"name"`
-			Host   string `json:"host"`
-			Target string `json:"target"`
-		} `json:"machines"`
-	}
-	if err := json.Unmarshal(out, &listing); err != nil {
-		return hcMachine{}, fmt.Errorf("could not read `hc machine ls --json`: %w", err)
-	}
-	for _, field := range []string{"name", "host", "target", "id"} {
-		for _, m := range listing.Machines {
-			value := map[string]string{"name": m.Name, "host": m.Host, "target": m.Target, "id": m.ID}[field]
-			if value != "" && value == name && m.ID != "" {
-				display := m.Name
-				if display == "" {
-					display = name
-				}
-				return hcMachine{ID: m.ID, Name: display}, nil
-			}
+// resolveWorkPlace reads where this process runs. In a runner's run it's the
+// run and the runner's machine, from the environment; otherwise it's this
+// machine, by host name.
+func resolveWorkPlace() (workPlace, error) {
+	if run := strings.TrimSpace(os.Getenv(envRunnerRun)); run != "" {
+		machineID := strings.TrimSpace(os.Getenv(envRunnerMachine))
+		if machineID == "" {
+			return workPlace{}, fmt.Errorf("%s is set (%s) but %s is empty: missionbase-runner sets both for the processes it starts", envRunnerRun, run, envRunnerMachine)
 		}
-	}
-	known := make([]string, 0, len(listing.Machines))
-	for _, m := range listing.Machines {
-		known = append(known, m.Name)
-	}
-	if len(known) == 0 {
-		return hcMachine{}, fmt.Errorf("machine %q is not known to hc (`hc machine ls` lists none)", name)
-	}
-	return hcMachine{}, fmt.Errorf("machine %q is not known to hc; known machines: %s", name, strings.Join(known, ", "))
-}
-
-// resolveWorkTerminal turns --terminal ([machine/]tN) into the core id,
-// machine name and terminal to send. Without --terminal it's the T3 Code
-// thread this runs in ($T3CODE_THREAD_ID), else $HC_TERMINAL_ID.
-func resolveWorkTerminal(spec string) (hcMachine, string, error) {
-	machineName, terminal := "", strings.TrimSpace(spec)
-	if terminal == "" {
-		// A T3 thread wins over $HC_TERMINAL_ID, which T3 inherits when it was
-		// started from an hc terminal and which then names someone else's.
-		if thread := strings.TrimSpace(os.Getenv("T3CODE_THREAD_ID")); thread != "" {
-			return t3ThreadWork(thread)
+		name := strings.TrimSpace(os.Getenv(envRunnerMachineName))
+		if name == "" {
+			name = machineID
 		}
-		terminal = strings.TrimSpace(os.Getenv("HC_TERMINAL_ID"))
-		if terminal == "" {
-			return hcMachine{}, "", withExitCode(exitHCUnavailable, fmt.Errorf("neither T3CODE_THREAD_ID nor HC_TERMINAL_ID is set; run this in a T3 Code thread or pass --terminal [machine/]tN"))
-		}
-	} else if i := strings.LastIndex(terminal, "/"); i >= 0 {
-		machineName, terminal = strings.TrimSpace(terminal[:i]), strings.TrimSpace(terminal[i+1:])
-		if machineName == "" {
-			return hcMachine{}, "", fmt.Errorf("--terminal %q: machine name is empty; use [machine/]tN", spec)
-		}
+		return workPlace{MachineID: machineID, MachineName: name, Run: run}, nil
 	}
-	if terminal == "" || strings.ContainsAny(terminal, " \t/") {
-		return hcMachine{}, "", fmt.Errorf("--terminal %q is not a terminal address like t7 or machine/t7", spec)
-	}
-	if len(terminal) > 100 {
-		return hcMachine{}, "", fmt.Errorf("terminal address is longer than 100 characters")
-	}
-
-	local, err := hcLocalCore()
-	if err != nil {
-		return hcMachine{}, "", withExitCode(exitHCUnavailable, fmt.Errorf("hc is needed to find this machine: %w", err))
-	}
-	if machineName == "" || machineName == local.Name || machineName == local.ID {
-		return local, terminal, nil
-	}
-	machine, err := hcFindMachine(machineName)
-	if err != nil {
-		return hcMachine{}, "", withExitCode(exitHCUnavailable, err)
-	}
-	return machine, terminal, nil
-}
-
-// maxTerminalLength is the server's limit on the terminal it records.
-const maxTerminalLength = 100
-
-// t3ThreadWork is where work runs in a T3 Code thread: this machine, named by
-// its host name, and the thread id in place of a terminal. No hc is needed.
-func t3ThreadWork(thread string) (hcMachine, string, error) {
-	thread = t3ThreadTerminal(thread)
 	host, err := os.Hostname()
-	if err != nil || strings.TrimSpace(host) == "" {
-		return hcMachine{}, "", fmt.Errorf("could not read this machine's host name: %v", err)
+	if host = strings.TrimSpace(host); err != nil || host == "" {
+		return workPlace{}, fmt.Errorf("could not read this machine's host name: %v", err)
 	}
-	host = strings.TrimSpace(host)
-	return hcMachine{ID: host, Name: host}, thread, nil
+	return workPlace{MachineID: host, MachineName: host}, nil
 }
 
-// t3ThreadTerminal fits a thread id into the server's terminal limit. Delegated
-// threads have ids of about 110 characters, so a longer id keeps its start and
-// ends with a hash of the whole id: the same thread always gets the same value.
-func t3ThreadTerminal(thread string) string {
-	if len(thread) <= maxTerminalLength {
-		return thread
+// forTask is the place as recorded on that task. A task's own process ("task:803") started by the runner
+// gets the owner's messages on that task as turns; another task it starts there records the machine only,
+// so its agent reads that task's messages itself.
+func (p workPlace) forTask(taskID string) workPlace {
+	if strings.HasPrefix(p.Run, "task:") && p.Run != "task:"+strings.TrimPrefix(strings.TrimSpace(taskID), "#") {
+		p.Run = ""
 	}
-	sum := sha256.Sum256([]byte(thread))
-	suffix := "~" + hex.EncodeToString(sum[:])[:16]
-	return thread[:maxTerminalLength-len(suffix)] + suffix
+	return p
+}
+
+// runLabel shows a run reference in words: "session:12" is "session 12".
+func runLabel(run string) string {
+	return strings.TrimSpace(strings.Replace(strings.TrimSpace(run), ":", " ", 1))
+}
+
+// placeLabel is the machine's name (or its id), then the run when there is one.
+func placeLabel(machineName, machineID, run string) string {
+	where := machineName
+	if where == "" {
+		where = machineID
+	}
+	if label := runLabel(run); label != "" {
+		if where == "" {
+			return label
+		}
+		where += " · " + label
+	}
+	return where
 }
 
 // ---- project resolution --------------------------------------------------------
@@ -443,10 +351,11 @@ type workRunning struct {
 	Agent       workActor `json:"agent"`
 	MachineID   string    `json:"machine_id"`
 	MachineName string    `json:"machine_name"`
-	Terminal    string    `json:"terminal"`
-	Since       string    `json:"since"`
-	Stale       bool      `json:"stale"`
-	Reason      string    `json:"reason"`
+	// Run: the runner's run reference (session:12, task:803, agent:prime); empty outside missionbase-runner.
+	Run    string `json:"run"`
+	Since  string `json:"since"`
+	Stale  bool   `json:"stale"`
+	Reason string `json:"reason"`
 }
 
 type taskProject struct {
@@ -515,19 +424,20 @@ func (t workTask) session() bool {
 }
 
 // sessionNote tells the agent how to plan a session-mode task.
-const sessionNote = "Session mode: plan it one-on-one with the owner in your T3 thread. Don't ask Questions. " +
-	"Post a short opening on the task (your understanding, the main open decisions, your recommendation), then wait for the owner in the thread."
+const sessionNote = "Session mode: plan it one-on-one with the owner in the task's chat. Don't ask Questions. " +
+	"Post a short opening on the task (your understanding, the main open decisions, your recommendation), then wait for the owner and plan it with them there."
+
+// place reads "omarchy-m3 · session 12", or "omarchy-m3" for a run outside missionbase-runner.
+func (r workRunning) place() string {
+	return placeLabel(r.MachineName, r.MachineID, r.Run)
+}
 
 func (r workRunning) chip() string {
 	who := r.Agent.Slug
 	if who == "" {
 		who = r.Agent.Name
 	}
-	where := r.MachineName
-	if where == "" {
-		where = r.MachineID
-	}
-	chip := strings.TrimSpace(who + " · " + where + " " + r.Terminal)
+	chip := strings.Trim(who+" · "+r.place(), " ·")
 	if r.Stale {
 		chip += " (stale)"
 	}
@@ -730,18 +640,12 @@ func taskPath(taskID, suffix string) (string, error) {
 
 // ---- task start / stop -----------------------------------------------------------
 
-const taskStartUsage = "usage: missionbase-agent task start <task-id> [--terminal [machine/]tN] [--force] [--json]"
+const taskStartUsage = "usage: missionbase-agent task start <task-id> [--force] [--json]"
 
 func taskStart(args []string) error {
-	taskID, terminalSpec, force, jsonOut := "", "", false, false
+	taskID, force, jsonOut := "", false, false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
-		case "--terminal":
-			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
-				return fmt.Errorf("--terminal requires a value like t7 or machine/t7")
-			}
-			terminalSpec = args[i+1]
-			i++
 		case "--force":
 			force = true
 		case "--json":
@@ -762,11 +666,12 @@ func taskStart(args []string) error {
 	if _, err := taskPath(taskID, "/work"); err != nil {
 		return err
 	}
-	machine, terminal, err := resolveWorkTerminal(terminalSpec)
+	place, err := resolveWorkPlace()
 	if err != nil {
 		return err
 	}
-	body, err := startWork(taskID, machine, terminal, force, jsonOut)
+	place = place.forTask(taskID)
+	body, err := startWork(taskID, place, force, jsonOut)
 	if err != nil {
 		return err
 	}
@@ -782,7 +687,7 @@ func taskStart(args []string) error {
 	if err := json.Unmarshal(body, &response); err != nil {
 		return fmt.Errorf("unexpected task start response: %w", err)
 	}
-	fmt.Printf("Started #%d %q (%s) on %s %s\n", response.Task.ID, response.Task.Title, response.Task.label(), machine.Name, terminal)
+	fmt.Printf("Started #%d %q (%s) on %s\n", response.Task.ID, response.Task.Title, response.Task.label(), place.label())
 	for _, stopped := range response.Stopped {
 		fmt.Printf("Took over from %s\n", stopped.chip())
 	}
@@ -792,15 +697,19 @@ func taskStart(args []string) error {
 	return nil
 }
 
-// startWork starts the acting agent's work on a task at a resolved terminal
+// startWork starts the acting agent's work on a task where it runs
 // (POST /api/v1/tasks/:id/work) and returns the response body. A 409 becomes
 // the conflict error (exit 3); with jsonOut its body is printed first.
-func startWork(taskID string, machine hcMachine, terminal string, force, jsonOut bool) ([]byte, error) {
+func startWork(taskID string, place workPlace, force, jsonOut bool) ([]byte, error) {
 	path, err := taskPath(taskID, "/work")
 	if err != nil {
 		return nil, err
 	}
-	payload := map[string]any{"machine_id": machine.ID, "machine_name": machine.Name, "terminal": terminal}
+	place = place.forTask(taskID)
+	payload := map[string]any{"machine_id": place.MachineID, "machine_name": place.MachineName}
+	if place.Run != "" {
+		payload["run"] = place.Run
+	}
 	if force {
 		payload["force"] = true
 	}
@@ -843,7 +752,7 @@ func startConflict(taskID string, httpErr *httpclient.HTTPError, jsonOut bool) e
 	return withExitCode(exitConflict, errors.New(strings.Join(lines, "\n")))
 }
 
-const taskStopUsage = "usage: missionbase-agent task stop <task-id> [--reason done|manual|reopened|reassigned|terminal_gone|agent_exited] [--json]"
+const taskStopUsage = "usage: missionbase-agent task stop <task-id> [--reason done|manual|reopened|reassigned] [--json]"
 
 func taskStop(args []string) error {
 	taskID, reason, jsonOut := "", "manual", false
@@ -897,11 +806,7 @@ func taskStop(args []string) error {
 		return nil
 	}
 	for _, stopped := range response.Stopped {
-		where := stopped.MachineName
-		if where == "" {
-			where = stopped.MachineID
-		}
-		fmt.Printf("Stopped #%s on %s %s (%s)\n", taskID, where, stopped.Terminal, reason)
+		fmt.Printf("Stopped #%s on %s (%s)\n", taskID, stopped.place(), reason)
 	}
 	return nil
 }
@@ -1368,7 +1273,7 @@ func taskNext(args []string) error {
 	fmt.Printf("#%d %q (%s)\n", next.task.ID, next.task.Title, state)
 	fmt.Printf("Start it with: missionbase-agent task start %d\n", next.task.ID)
 	if next.task.session() {
-		fmt.Println("Session mode: the owner plans it with you one-on-one in your T3 thread.")
+		fmt.Println("Session mode: the owner plans it with you one-on-one in the task's chat.")
 	}
 	return nil
 }

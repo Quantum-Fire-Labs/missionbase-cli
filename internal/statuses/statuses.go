@@ -33,7 +33,7 @@
 // agent then merges and deploys it and sets deployed.
 //
 // A todo or planning task has a planning mode: questions (the default) or
-// session (planned one-on-one with the owner in a Herdr tab; see
+// session (planned one-on-one with the owner in the task's chat; see
 // PlanningSession). The owner sets session in todo; task start keeps it.
 //
 // "Needs you" is not a status: a task needs its owner while it has open
@@ -116,7 +116,7 @@ func RemovedIDFlag(flag string) error {
 
 // Planning modes: how a task is planned with its owner (#346).
 // "questions" (the default) asks the owner Missionbase Questions; "session"
-// plans it one-on-one with an agent in a Herdr tab, without Questions.
+// plans it one-on-one with an agent in the task's chat, without Questions.
 const (
 	PlanningQuestions = "questions"
 	PlanningSession   = "session"
