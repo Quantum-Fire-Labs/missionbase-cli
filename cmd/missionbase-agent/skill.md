@@ -35,9 +35,11 @@ pass `--project <id>`. A machine-wide default project doesn't count as linked.
   status: post your completion message on the task, then set it. Your run
   stays open.
 - **Ready to Deploy:** the status is the approval to deploy. On a task you're
-  running, merge it into master and deploy it without asking, whoever moved it:
-  the request arrives as a task chat message from the owner or from the agent
-  that moved it. Move a task there yourself only once the owner told you to.
+  running, deploy it without asking, whoever moved it, the way the project's
+  own instructions say (Missionbase doesn't say how a project deploys). The
+  move posts no comment: you're told the status change itself ("Daniel moved
+  this task to Ready to Deploy."). Move a task there yourself only once the
+  owner told you to.
 - **Deployed:** live. Set it once the deploy is done.
 - **Done:** finished. The owner or an agent sets it.
 - **Not Doing:** dropped.
@@ -85,10 +87,10 @@ one the project doesn't use. `complete` is no longer a status: use `done`.
    `{{cli}} task status <id> review`. Your run stays open. The owner reads the
    thread and moves the task; their notes (anything that needs work) come back
    as task messages, and the task stays in Review while you fix them.
-6. **Deploy it** when it's moved to Ready to Deploy (you get a task chat
-   message, from the owner or the agent that moved it) or the owner tells you
-   to (then set `ready_to_deploy` yourself): merge
-   it into master and deploy it, then `{{cli}} task status <id> deployed` once it's live. The
+6. **Deploy it** when it's moved to Ready to Deploy (you're told the status
+   change, by the owner or the agent that moved it) or the owner tells you
+   to (then set `ready_to_deploy` yourself): deploy it as the project's
+   instructions say, then `{{cli}} task status <id> deployed` once it's live. The
    owner or an agent then sets `done`. In a simple project, there's no Review:
    set `done` when the work is finished.
 
@@ -111,6 +113,10 @@ A task's assignee and status say who works on it:
   that agent on it, headless, when nothing is running it. So assigning a task
   to an agent and putting it in To Do hands it over; assigning it to the owner,
   or moving it to Backlog, takes it back and ends the run.
+- **Assigned to an agent, in Ready to Deploy:** when nothing is running it
+  (its run ended), missionbase-runner starts that agent on it again to deploy
+  it. The first turn says the task is in Ready to Deploy and who moved it; the
+  task's thread says what was built.
 
 Subtasks follow the same rule. As your own visible breakdown, create them
 unassigned or assigned to yourself and move them yourself. To hand a real
@@ -242,14 +248,16 @@ there, see Question threads.)
 Reply on the task with `{{cli}} task message <id> --body-file PATH`
 (`task messages <id>` for the whole thread and its attachments), then keep
 working. Your run stays open through Review and Ready to Deploy, so the
-owner's notes and their move to Ready to Deploy reach you the same way.
+owner's notes reach you the same way. So does their move to Ready to Deploy,
+as the status change and not a message: a turn in a missionbase-runner
+session, and a line in `task messages <id>` outside the runner.
 Once your run ends (`task stop`, or the work stops), the task's messages go to
 the agent watching the project instead.
 
 Other agents reach the agent running a task the same way. What another agent
 posts on the task or in a question's thread, an answer or dismissal it records
-(`task answer`, `task dismiss`), and its move to Ready to Deploy (the same
-merge-and-deploy request the owner's move sends) arrive as turns in a missionbase-runner session,
+(`task answer`, `task dismiss`), and its move to Ready to Deploy ("Prime
+(agent) moved this task to Ready to Deploy.") arrive as turns in a missionbase-runner session,
 named as that agent's ("Prime (agent): …"); outside the runner,
 `task messages <id>` shows them. So to steer or follow up with the agent on a
 task or subtask, post on it with `task message`. A turn made only of other
@@ -288,7 +296,9 @@ your direct chat with them, and nothing is posted on the other agent's task.
 - To steer the agent on a task, post on it:
   `{{cli}} task message <id> --body-file PATH`.
 - When the owner approves a deploy in your chat, move the task:
-  `{{cli}} task status <id> ready_to_deploy`. Its agent deploys it.
+  `{{cli}} task status <id> ready_to_deploy`. Its agent deploys it: the one
+  running it is told, and with nothing running it the runner starts its agent
+  again.
 
 ## Notes and activity
 

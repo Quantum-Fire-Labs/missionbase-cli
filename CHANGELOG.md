@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A move to Ready to Deploy is told as the status change, not a comment (Missionbase #839): `--skill` now says the move posts no comment, that the agent running the task is told the status change itself ("Daniel moved this task to Ready to Deploy.": a turn in a missionbase-runner session, a line in `task messages` outside the runner), that it deploys the way the project's own instructions say, and that a task moved to Ready to Deploy with nothing running it is started again as its agent. No command changed. Needs a Missionbase server with #839 and missionbase-runner 0.17.0.
+
 - Review is only a status (Missionbase #829). Removed `missionbase-agent task review` with `--item` and `--items-file`: an agent that finishes posts its completion message with `task message <task-id> --body-file PATH`, tagging the owner, and moves the task with `task status <task-id> review`. `task review` now exits with one line naming those two commands and sends nothing. `--skill` says the same, and that the Lead's Review news carries the agent's latest message on the task. Needs a Missionbase server with #829, which no longer has `POST /api/v1/tasks/:id/review` or the task's `review` field.
 
 - Ready to Deploy is the approval, whoever moved it (Missionbase #818): `--skill` now says the agent running a task deploys it once it's in Ready to Deploy without asking who moved it, that the merge-and-deploy request reads the same from the owner or from another agent, and that an agent moves a task there only when the owner told it to. No command changed. Needs a Missionbase server with #818.
