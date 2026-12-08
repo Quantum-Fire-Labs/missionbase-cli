@@ -13,7 +13,7 @@
 // and blocked after todo (waiting on other tasks or something outside
 // Missionbase: `task block`; it goes back to where it was once every task it
 // waits on is done, deployed or not_doing) (#778), then review (finished and
-// verified, waiting for the owner to look at what `task review` listed),
+// verified, waiting for the owner to look),
 // ready_to_deploy (the owner moved it here, or told the agent to: merge it
 // into master and deploy it) and deployed (live). done closes the task;
 // not_doing drops it.
@@ -24,11 +24,10 @@
 //   - software: all eleven keys
 //
 // Agents may set any status in the project's flow; the server checks the key
-// against the flow and refuses one the project doesn't use. `task review`
-// moves a task to review with its completion message and check items and
-// keeps the agent's run open. Check items never change a task's status: they
-// only show the owner what to look at, and the owner's notes come back as
-// task messages while the task stays in review. Only the owner moving the
+// against the flow and refuses one the project doesn't use. Review is only a
+// status (#829): an agent posts its completion message and sets it, its run
+// stays open, and the owner's notes come back as task messages while the
+// task stays in review. Only the owner moving the
 // task to ready_to_deploy (or telling the agent to) starts a deploy; the
 // agent then merges and deploys it and sets deployed.
 //

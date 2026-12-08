@@ -31,9 +31,9 @@ pass `--project <id>`. A machine-wide default project doesn't count as linked.
 - **In Progress:** being built: someone is working on it now, or it's waiting
   on Questions you asked for that work. When nobody is working on it and nothing
   is pending, move it to Backlog, not To Do. Don't leave it In Progress.
-- **Review:** built and verified, waiting for the owner to look at what you
-  listed. Move it there with `task review`. Your run stays open. The check
-  items never change the status: they only show the owner what to look at.
+- **Review:** built and verified, waiting for the owner to look. It's only a
+  status: post your completion message on the task, then set it. Your run
+  stays open.
 - **Ready to Deploy:** the status is the approval to deploy. On a task you're
   running, merge it into master and deploy it without asking, whoever moved it:
   the request arrives as a task chat message from the owner or from the agent
@@ -79,17 +79,12 @@ one the project doesn't use. `complete` is no longer a status: use `done`.
    plan and start building?", with the options *Approve and build* / *Change it*.
 4. **Build it** once approved: `{{cli}} task status <id> in_progress`, then
    build it yourself right away. The agent that plans a task builds it.
-5. **Hand it back for review** after verifying, in a software project:
-   `{{cli}} task review <id> --item "LINE" [--item "LINE" ...] --body-file PATH`.
-   The body is your completion message, and its first line is the result (e.g.
-   "Ready on branch status-flows (337e9902): Review status"). Each `--item` is
-   one line on something the owner should check (1–10, e.g. "Home's Review row
-   shows 1 of 3"). For items that need detail (a link, steps), use
-   `--items-file PATH` instead: a JSON array of `{"line", "detail"}`, the
-   detail in Markdown. This moves the task to Review; your run stays open. The
-   owner looks at it: their notes (anything that needs work) come back as task
-   messages, and the task stays in Review while you fix them. The checks never
-   move the task.
+5. **Hand it back for review** after verifying, in a software project: post
+   your completion message on the task, tagging the owner
+   (`{{cli}} task message <id> --body-file PATH`), then move the task:
+   `{{cli}} task status <id> review`. Your run stays open. The owner reads the
+   thread and moves the task; their notes (anything that needs work) come back
+   as task messages, and the task stays in Review while you fix them.
 6. **Deploy it** when it's moved to Ready to Deploy (you get a task chat
    message, from the owner or the agent that moved it) or the owner tells you
    to (then set `ready_to_deploy` yourself): merge
@@ -226,8 +221,7 @@ as turns, naming the task and the question; outside the runner,
   results, screenshots), tag them with their @handle so they're notified;
   `{{cli}} members` lists handles. Messages without a mention don't notify
   anyone. Progress logs don't need a tag.
-- Whenever a message (a task message, a DM, a question's context, a review
-  body) mentions another task, link it:
+- Whenever a message (a task message, a DM, a question's context) mentions another task, link it:
   `[#373 Voice screen](https://dash.missionbase.app/tasks/373)`. Never a bare
   "#373" or "task 373".
 - `{{cli}} task show <id>` prints the whole task as JSON; `{{cli}} task messages <id>`
@@ -274,8 +268,8 @@ shows who watches one. The Lead gets, as turns in its own conversation:
 - news about the top-level tasks other agents run: a task asked the owner
   questions, arrived in Review, became Blocked, or reached Deployed, Done or
   Not Doing. Each turn has the task's title and link and what happened (the
-  questions and their options, the result line and what to check, what it
-  waits on). Its own changes aren't news to it.
+  questions and their options, the agent's latest message on a task that
+  arrived in Review, what it waits on). Its own changes aren't news to it.
 
 Reply to a new task or a message on the task it's on: your final message is
 posted there. If the task needs work, move it back to In Progress (or
