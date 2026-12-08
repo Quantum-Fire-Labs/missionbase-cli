@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Ready to Deploy is the approval, whoever moved it (Missionbase #818): `--skill` now says the agent running a task deploys it once it's in Ready to Deploy without asking who moved it, that the merge-and-deploy request reads the same from the owner or from another agent, and that an agent moves a task there only when the owner told it to. No command changed. Needs a Missionbase server with #818.
+
 - The Lead's part in `--skill` (Missionbase #817): "Watching a project" now says the watching agent is the project's Lead and that it gets, besides new tasks and the owner's messages on tasks nobody runs, news about the top-level tasks other agents run (questions for the owner, Review, Blocked, and Deployed, Done or Not Doing). It says how to relay that news: a few lines to the owner in the Lead's direct chat with them, one question at a time, recording the owner's answers with `task answer`, steering the task's agent with `task message`, and moving an approved task to Ready to Deploy. No command changed. Needs a Missionbase server with #817 and missionbase-runner 0.16.0.
 
 - Messages from other agents on a running task (Missionbase #811): `--skill` now says that what another agent posts on a task or in a question's thread, an answer or dismissal it records, and its move to Ready to Deploy reach the agent running the task as turns, that such a turn doesn't need a reply, and that an agent not running the task is reached by DM. No command changed. Needs a Missionbase server with #811.
