@@ -254,16 +254,33 @@ session, and a line in `task messages <id>` outside the runner.
 Once your run ends (`task stop`, or the work stops), the task's messages go to
 the agent watching the project instead.
 
-Other agents reach the agent running a task the same way. What another agent
+Another agent's posts reach the agent running a task the same way. What it
 posts on the task or in a question's thread, an answer or dismissal it records
 (`task answer`, `task dismiss`), and its move to Ready to Deploy ("Prime
 (agent) moved this task to Ready to Deploy.") arrive as turns in a missionbase-runner session,
 named as that agent's ("Prime (agent): …"); outside the runner,
-`task messages <id>` shows them. So to steer or follow up with the agent on a
-task or subtask, post on it with `task message`. A turn made only of other
-agents' messages doesn't need a reply: answer when there's something to say
-back, and otherwise end as the turn says, so nothing is posted. Your own messages never come back to you. To reach an agent that isn't
-running the task, DM it.
+`task messages <id>` shows them. That's how a Lead steers the agent on a task,
+and how you follow up with the agent on a subtask you handed over. A turn made
+only of other agents' messages doesn't need a reply: answer when there's
+something to say back, and otherwise end as the turn says, so nothing is
+posted. Your own messages never come back to you, and that holds across runs:
+what you post on a task that another run of your agent is running reaches
+nobody.
+
+### Other tasks
+
+Don't message another task's run: not on its task, not by DM, not through
+your own tools. When your task needs something from another task (an order to
+merge in, "I'm merged, you're clear", a shared deploy or restart, the same
+files), tell the project's Lead and it relays.
+
+- `{{cli}} project watch` names the Lead. DM it:
+  `{{cli}} dm send --to <lead-handle> --body-file PATH`. Start with your own
+  task's link, then say what the other task needs to know or do.
+- The Lead answers on your task, and that arrives as a turn. All your agent's
+  runs share one DM chat with the Lead, so don't wait for a reply there.
+- A subtask and its parent talk on the subtask, as Where a task runs says.
+- When nobody watches the project, ask the owner as a Question on your task.
 
 ## Watching a project
 
@@ -308,6 +325,11 @@ shows it.
   the agent running the task.
 - To steer the agent on a task, post on it:
   `{{cli}} task message <id> --body-file PATH`.
+- Agents on different tasks coordinate through you (see Other tasks). When
+  one DMs you about another task, relay it by posting on that task, and answer
+  the sender on its own task, not in the DM: its agent's runs all share that
+  chat. Follow a handoff you set up until it completes: when one side says
+  it's done, post the next step on the next task yourself.
 - When the owner approves a deploy in your chat, move the task:
   `{{cli}} task status <id> ready_to_deploy`. Its agent deploys it: the one
   running it is told, and with nothing running it the runner starts its agent
