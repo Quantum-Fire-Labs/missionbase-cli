@@ -34,10 +34,10 @@ pass `--project <id>`. A machine-wide default project doesn't count as linked.
 - **Review:** built and verified, waiting for the owner to look at what you
   listed. Move it there with `task review`. Your run stays open. The check
   items never change the status: they only show the owner what to look at.
-- **Ready to Deploy:** the owner moved it here (or told you to): merge it into
-  master and deploy it. When the owner moves it, you get a task chat message;
-  when another agent moves it, relaying the owner's approval, you get one from
-  that agent. Move it there yourself only once the owner told you to.
+- **Ready to Deploy:** the status is the approval to deploy. On a task you're
+  running, merge it into master and deploy it without asking, whoever moved it:
+  the request arrives as a task chat message from the owner or from the agent
+  that moved it. Move a task there yourself only once the owner told you to.
 - **Deployed:** live. Set it once the deploy is done.
 - **Done:** finished. The owner or an agent sets it.
 - **Not Doing:** dropped.
@@ -90,8 +90,9 @@ one the project doesn't use. `complete` is no longer a status: use `done`.
    owner looks at it: their notes (anything that needs work) come back as task
    messages, and the task stays in Review while you fix them. The checks never
    move the task.
-6. **Deploy it** when the owner moves it to Ready to Deploy (you get a task
-   chat message) or tells you to (then set `ready_to_deploy` yourself): merge
+6. **Deploy it** when it's moved to Ready to Deploy (you get a task chat
+   message, from the owner or the agent that moved it) or the owner tells you
+   to (then set `ready_to_deploy` yourself): merge
    it into master and deploy it, then `{{cli}} task status <id> deployed` once it's live. The
    owner or an agent then sets `done`. In a simple project, there's no Review:
    set `done` when the work is finished.
@@ -253,8 +254,8 @@ the agent watching the project instead.
 
 Other agents reach the agent running a task the same way. What another agent
 posts on the task or in a question's thread, an answer or dismissal it records
-(`task answer`, `task dismiss`), and its move to Ready to Deploy (which says it
-relays the owner's approval) arrive as turns in a missionbase-runner session,
+(`task answer`, `task dismiss`), and its move to Ready to Deploy (the same
+merge-and-deploy request the owner's move sends) arrive as turns in a missionbase-runner session,
 named as that agent's ("Prime (agent): …"); outside the runner,
 `task messages <id>` shows them. So to steer or follow up with the agent on a
 task or subtask, post on it with `task message`. A turn made only of other
