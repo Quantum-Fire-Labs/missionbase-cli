@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -2554,7 +2553,7 @@ func task(args []string) error {
 	case "move", "project":
 		return taskMove(args[1:])
 	case "review":
-		return taskReview(args[1:])
+		return fmt.Errorf("%s", taskReviewGone)
 	case "complete":
 		return fmt.Errorf("task complete is gone: %w (`missionbase-agent task status <task-id> done`)", statuses.ErrComplete)
 	case "start":
@@ -2618,7 +2617,7 @@ var alwaysJSONTaskCommands = map[string]bool{
 	"show": true, "get": true, "create": true,
 	"message": true, "create-message": true, "comment": true, "create-comment": true, "reply": true,
 	"update": true, "edit": true, "assign": true, "unassign": true, "status": true, "block": true, "unblock": true,
-	"move": true, "project": true, "review": true,
+	"move": true, "project": true,
 	"messages": true, "comments": true, "participants": true,
 }
 
@@ -3041,157 +3040,10 @@ func taskMove(args []string) error {
 	return apiPatch("/api/v1/tasks/"+url.PathEscape(taskID), body)
 }
 
-const taskReviewUsage = `usage: missionbase-agent task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH)
-  Moves the task to Review with the completion message (its first line is the result) and what to check;
-  your run stays open. The owner looks at it; their notes come back as task messages. When the owner moves
-  it to Ready to Deploy (you get a task chat message), merge it into master and deploy it, then set it to
-  deployed once it's live (task status <task-id> deployed).
-  --item is repeatable (1 to 10): one line each on what the owner should check.
-  --items-file is a JSON array of 1 to 10 items, for items that need detail (Markdown: a link, steps):
-    [{"line": "Home's Review rows show progress", "detail": "Reload [Home](https://dash.missionbase.app)"}]`
-
-// reviewItem is one thing the owner should check (#544), as sent to the API
-// and as read from task review --items-file.
-type reviewItem struct {
-	Line   string `json:"line"`
-	Detail string `json:"detail,omitempty"`
-}
-
-const maxReviewItems = 10
-const maxReviewLine = 280
-
-// taskReview moves a task to Review (#349) with what to check: it posts the
-// completion message (the body file, Markdown; its first line is the result)
-// with the items the owner should check (#544). The agent's run stays open
-// (#709). Check items never change the task's status: the owner's notes come
-// back as task messages and the task stays in Review. When the owner moves it
-// to Ready to Deploy (the agent gets a task chat message), the agent merges
-// it into master, deploys it and sets deployed once it's live.
-func taskReview(args []string) error {
-	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println(taskReviewUsage)
-		return nil
-	}
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return fmt.Errorf("%s", taskReviewUsage)
-	}
-	taskID := args[0]
-	var body, itemsFile string
-	var lines []string
-	for i := 1; i < len(args); i++ {
-		switch args[i] {
-		case "--item":
-			if i+1 >= len(args) {
-				return fmt.Errorf("--item requires one line on what the owner should check")
-			}
-			lines = append(lines, args[i+1])
-			i++
-		case "--items-file":
-			if i+1 >= len(args) {
-				return fmt.Errorf("--items-file requires a file path")
-			}
-			if itemsFile != "" {
-				return fmt.Errorf("--items-file can be given only once")
-			}
-			itemsFile = args[i+1]
-			i++
-		case "--body-file":
-			if i+1 >= len(args) {
-				return fmt.Errorf("--body-file requires a file path")
-			}
-			text, err := readBodyFile(args[i+1])
-			if err != nil {
-				return err
-			}
-			body = text
-			i++
-		case "--help", "-h":
-			fmt.Println(taskReviewUsage)
-			return nil
-		case "--check":
-			return fmt.Errorf("--check is gone: give what the owner should check as --item LINE (repeatable) or --items-file PATH\n%s", taskReviewUsage)
-		default:
-			return fmt.Errorf("unknown task review option %q\n%s", args[i], taskReviewUsage)
-		}
-	}
-	if strings.TrimSpace(body) == "" {
-		return fmt.Errorf("--body-file is required: the completion message, its first line the result\n%s", taskReviewUsage)
-	}
-	if len(lines) > 0 && itemsFile != "" {
-		return fmt.Errorf("use either --item or --items-file, not both")
-	}
-	var items []reviewItem
-	if itemsFile != "" {
-		read, err := readReviewItemsFile(itemsFile)
-		if err != nil {
-			return err
-		}
-		items = read
-	} else {
-		for _, line := range lines {
-			items = append(items, reviewItem{Line: line})
-		}
-	}
-	if len(items) == 0 {
-		return fmt.Errorf("what the owner should check is required: --item LINE (repeatable) or --items-file PATH\n%s", taskReviewUsage)
-	}
-	if err := normalizeReviewItems(items); err != nil {
-		return err
-	}
-
-	payload, err := json.Marshal(map[string]any{"body": body, "items": items})
-	if err != nil {
-		return err
-	}
-	return apiPost("/api/v1/tasks/"+url.PathEscape(taskID)+"/review", payload)
-}
-
-// readReviewItemsFile reads task review --items-file: a JSON array of
-// {"line", "detail"}. Unknown keys are rejected so a typo doesn't send an
-// empty line.
-func readReviewItemsFile(path string) ([]reviewItem, error) {
-	if path == "-" {
-		return nil, fmt.Errorf("stdin is not supported for --items-file; write the items to a file")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read items file %q: %w", path, err)
-	}
-	if len(bytes.TrimSpace(data)) == 0 || bytes.TrimSpace(data)[0] != '[' {
-		return nil, fmt.Errorf(`%s must be a JSON array of items: [{"line": "...", "detail": "..."}]`, path)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	var items []reviewItem
-	if err := decoder.Decode(&items); err != nil {
-		return nil, fmt.Errorf(`%s is not a valid items file (a JSON array of {"line", "detail"}): %w`, path, err)
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("%s has extra content after the JSON array", path)
-	}
-	return items, nil
-}
-
-// normalizeReviewItems trims each item and checks the limits the server
-// enforces, so mistakes are caught before anything is sent.
-func normalizeReviewItems(items []reviewItem) error {
-	if len(items) > maxReviewItems {
-		return fmt.Errorf("at most %d review items (got %d)", maxReviewItems, len(items))
-	}
-	for i := range items {
-		items[i].Line = strings.TrimSpace(items[i].Line)
-		items[i].Detail = strings.TrimSpace(items[i].Detail)
-		switch {
-		case items[i].Line == "":
-			return fmt.Errorf("review item %d has no line: say what the owner should check", i+1)
-		case strings.ContainsAny(items[i].Line, "\r\n"):
-			return fmt.Errorf("review item %d's line is one line; put steps and links in its detail (--items-file)", i+1)
-		case len([]rune(items[i].Line)) > maxReviewLine:
-			return fmt.Errorf("review item %d's line is longer than %d characters; put the rest in its detail (--items-file)", i+1, maxReviewLine)
-		}
-	}
-	return nil
-}
+// taskReviewGone is what `task review` answers (Missionbase #829): Review is
+// only a status, so the completion message and the move are the ordinary
+// commands.
+const taskReviewGone = "`task review` is gone: post your completion message with `task message <id> --body-file PATH` and move the task with `task status <id> review`"
 
 const taskCreateUsage = `usage: missionbase-agent task create --title TITLE [--project ID | --cwd DIR] [--parent TASK-ID] [--status KEY] [--deadline YYYY-MM-DD] [--start-on YYYY-MM-DD] [--recurring daily|weekdays|weekly|bi_weekly|monthly] [--assign-agent slug | --assign-user ID|@mention] [--body-file PATH] [--participant-user ID|@mention] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] [--json]
        missionbase-agent task create --title TITLE ... --start [--force] [--json]`
@@ -4298,14 +4150,6 @@ Commands:
   task unblock <task-id>              Move a blocked task back now: where it was, or todo if it hadn't started
   task move <task-id> --project PROJECT_ID
                                       Move a task to another accessible project
-  task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH)
-                                      Move a verified task to Review with what to check: posts the completion
-                                      message (first line: the result) with the 1-10 items the owner should
-                                      check; your run stays open. --item is one line each; --items-file is
-                                      JSON [{"line", "detail"}] for items with detail. The owner looks at it;
-                                      their notes come back as task messages. When the owner moves it to
-                                      Ready to Deploy (you get a task chat message), merge it into master and
-                                      deploy it, then set it to deployed once it's live
   task messages <task-id> [--limit N] Show task discussion messages
                                       (for a task you run outside missionbase-runner, marks the owner's
                                       waiting messages delivered)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Review is only a status (Missionbase #829). Removed `missionbase-agent task review` with `--item` and `--items-file`: an agent that finishes posts its completion message with `task message <task-id> --body-file PATH`, tagging the owner, and moves the task with `task status <task-id> review`. `task review` now exits with one line naming those two commands and sends nothing. `--skill` says the same, and that the Lead's Review news carries the agent's latest message on the task. Needs a Missionbase server with #829, which no longer has `POST /api/v1/tasks/:id/review` or the task's `review` field.
+
 - Ready to Deploy is the approval, whoever moved it (Missionbase #818): `--skill` now says the agent running a task deploys it once it's in Ready to Deploy without asking who moved it, that the merge-and-deploy request reads the same from the owner or from another agent, and that an agent moves a task there only when the owner told it to. No command changed. Needs a Missionbase server with #818.
 
 - The Lead's part in `--skill` (Missionbase #817): "Watching a project" now says the watching agent is the project's Lead and that it gets, besides new tasks and the owner's messages on tasks nobody runs, news about the top-level tasks other agents run (questions for the owner, Review, Blocked, and Deployed, Done or Not Doing). It says how to relay that news: a few lines to the owner in the Lead's direct chat with them, one question at a time, recording the owner's answers with `task answer`, steering the task's agent with `task message`, and moving an approved task to Ready to Deploy. No command changed. Needs a Missionbase server with #817 and missionbase-runner 0.16.0.
