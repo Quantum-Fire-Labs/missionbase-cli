@@ -109,7 +109,7 @@ A task's assignee and status say who works on it:
   for answers with `{{cli}} task questions <id> --wait`.
 - **Assigned to an agent, in Triage or Backlog:** a draft, or set aside.
   Nothing runs. Moving a running task there ends its run.
-- **Assigned to an agent, in To Do or In Progress:** missionbase-runner starts
+- **Assigned to an agent, in To Do, Planning or In Progress:** missionbase-runner starts
   that agent on it, headless, when nothing is running it. So assigning a task
   to an agent and putting it in To Do hands it over; assigning it to the owner,
   or moving it to Backlog, takes it back and ends the run.
@@ -300,9 +300,6 @@ shows it.
 - Look into each stalled task and get it moving yourself where you can: post
   on it so its agent picks it back up, or move a task with nothing pending out
   of In Progress. Do that without telling the owner.
-- A Planning task doesn't sit and wait: when no agent runs one, move it back
-  to To Do (`{{cli}} task status <id> todo`) and missionbase-runner starts its
-  agent on it. Only a task planned in a session with the owner waits for them.
 - Message the owner only for a stall you can't clear and that needs them: a
   few lines, with the task's link. A task that stays stalled comes back to you
   once a day.
