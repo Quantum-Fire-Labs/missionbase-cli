@@ -300,6 +300,9 @@ shows it.
 - Look into each stalled task and get it moving yourself where you can: post
   on it so its agent picks it back up, or move a task with nothing pending out
   of In Progress. Do that without telling the owner.
+- A Planning task doesn't sit and wait: when no agent runs one, move it back
+  to To Do (`{{cli}} task status <id> todo`) and missionbase-runner starts its
+  agent on it. Only a task planned in a session with the owner waits for them.
 - Message the owner only for a stall you can't clear and that needs them: a
   few lines, with the task's link. A task that stays stalled comes back to you
   once a day.
