@@ -400,6 +400,12 @@ on the owner's answer is never a stall: their Inbox shows it.
   project has more than one folder on the machine. Start one only when the
   owner asks for it. `{{cli}} sessions ls` lists their open sessions.
 - `{{cli}} task stop <id>` clears where your work runs and keeps you assigned.
+- A project's icon shows on its task rows. When you create a project for an
+  app, upload the app's icon with it: `{{cli}} projects create --name NAME --icon PATH`
+  (its `icon.png`, say). `{{cli}} projects update <id> --icon PATH` replaces it
+  and `--remove-icon` removes it. Without an image, `--icon-symbol NAME
+  --icon-color COLOR` picks a line icon and a colour (`projects update --help`
+  lists the colours; an unknown icon name is refused with the list of names).
 - Project resolution: `--project`, then the nearest `.missionbase/project.json`
   from `--cwd` or here, then the machine default
   (`{{cli}} project --cwd DIR` shows the result).

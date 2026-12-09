@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -550,6 +551,166 @@ func TestProjectsUpdateReportsServerErrors(t *testing.T) {
 		}
 		if out != "" {
 			t.Fatalf("%s: out = %q, want nothing on stdout", id, out)
+		}
+	}
+}
+
+// ---- project icons (#857) ----
+
+// iconServer answers a multipart project request and hands back its form fields and icon file name.
+func iconServer(t *testing.T, method, path string) (*httptest.Server, *map[string]string) {
+	t.Helper()
+	got := map[string]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != method || r.URL.Path != path {
+			t.Errorf("request = %s %s, want %s %s", r.Method, r.URL.Path, method, path)
+		}
+		if slug := r.Header.Get("X-Missionbase-Agent-Slug"); slug != "missionbase-dev" {
+			t.Errorf("agent slug header = %q", slug)
+		}
+		file, header, err := r.FormFile("icon_image")
+		if err != nil {
+			t.Errorf("icon_image form file: %v", err)
+		} else {
+			file.Close()
+			got["icon_image"] = header.Filename + " " + header.Header.Get("Content-Type")
+		}
+		for key, values := range r.MultipartForm.Value {
+			got[key] = values[0]
+		}
+		_, _ = w.Write([]byte(testUpdatedProjectJSON))
+	}))
+	t.Cleanup(server.Close)
+	return server, &got
+}
+
+func TestProjectsUpdateUploadsTheIconWithTheOtherFlags(t *testing.T) {
+	server, got := iconServer(t, http.MethodPatch, "/api/v1/projects/5")
+	setAgentEnv(t, server.URL)
+
+	out, err := runCapture(t, "projects", "update", "5", "--icon", writeTestPNG(t), "--icon-symbol", "rocket")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out) != testUpdatedProjectJSON {
+		t.Fatalf("out = %q, want the server's JSON", out)
+	}
+	if (*got)["icon_image"] != "avatar.png image/png" || (*got)["icon_symbol"] != "rocket" || len(*got) != 2 {
+		t.Fatalf("form = %#v", *got)
+	}
+}
+
+func TestProjectsCreateUploadsTheIcon(t *testing.T) {
+	server, got := iconServer(t, http.MethodPost, "/api/v1/projects")
+	setAgentEnv(t, server.URL)
+
+	if _, err := runCapture(t, "projects", "create", "--name", "Engage Spot", "--icon", writeTestPNG(t), "--icon-color", "sky"); err != nil {
+		t.Fatal(err)
+	}
+	if (*got)["name"] != "Engage Spot" || (*got)["icon_image"] != "avatar.png image/png" || (*got)["icon_color"] != "sky" {
+		t.Fatalf("form = %#v", *got)
+	}
+}
+
+func TestProjectsCreateWithoutAnIconStillSendsJSON(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"POST /api/v1/projects": fixed(201, testUpdatedProjectJSON),
+	})
+	setAgentEnv(t, server.URL)
+
+	if _, err := runCapture(t, "projects", "create", "--name", "Home", "--icon-symbol", "house"); err != nil {
+		t.Fatal(err)
+	}
+	if got := (*requests)[0].payload; got["name"] != "Home" || got["icon_symbol"] != "house" {
+		t.Fatalf("payload = %#v", got)
+	}
+}
+
+func TestProjectsUpdateSetsAndClearsTheIconSymbolAndColour(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"PATCH /api/v1/projects/5": fixed(200, testUpdatedProjectJSON),
+	})
+	setAgentEnv(t, server.URL)
+
+	if _, err := runCapture(t, "projects", "update", "5", "--icon-symbol", "globe", "--icon-color", "teal"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runCapture(t, "projects", "update", "5", "--icon-symbol", "", "--icon-color", ""); err != nil {
+		t.Fatal(err)
+	}
+	set, cleared := (*requests)[0].payload, (*requests)[1].payload
+	if set["icon_symbol"] != "globe" || set["icon_color"] != "teal" || len(set) != 2 {
+		t.Fatalf("set payload = %#v", set)
+	}
+	if cleared["icon_symbol"] != "" || cleared["icon_color"] != "" || len(cleared) != 2 {
+		t.Fatalf("cleared payload = %#v", cleared)
+	}
+}
+
+func TestProjectsUpdateRemovesTheIcon(t *testing.T) {
+	server, requests := recordServer(t, map[string]func(*http.Request) (int, string){
+		"DELETE /api/v1/projects/5/icon_image": fixed(200, `{"project":{"id":5,"icon":{"kind":"letter"}},"removed":true}`),
+		"PATCH /api/v1/projects/5":             fixed(200, testUpdatedProjectJSON),
+	})
+	setAgentEnv(t, server.URL)
+
+	out, err := runCapture(t, "projects", "update", "5", "--remove-icon")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"removed":true`) || len(*requests) != 1 || (*requests)[0].slug != "missionbase-dev" {
+		t.Fatalf("out = %q, requests = %#v", out, *requests)
+	}
+
+	// With other flags, the image goes first and the rest is a normal update.
+	out, err = runCapture(t, "projects", "update", "5", "--remove-icon", "--icon-color", "amber")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out) != testUpdatedProjectJSON || len(*requests) != 3 || (*requests)[1].method != "DELETE" || (*requests)[2].payload["icon_color"] != "amber" {
+		t.Fatalf("out = %q, requests = %#v", out, *requests)
+	}
+}
+
+func TestProjectsIconFlagsRefuseBadArgumentsBeforeSending(t *testing.T) {
+	gif := filepath.Join(t.TempDir(), "icon.gif")
+	if err := os.WriteFile(gif, []byte("GIF89a\x01\x00\x01\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setAgentEnv(t, "http://127.0.0.1:1") // nothing listens: any request would fail differently
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"projects", "update", "5", "--icon", "icon.png", "--remove-icon"}, "pass --icon or --remove-icon, not both"},
+		{[]string{"projects", "update", "5", "--icon"}, "--icon requires a file path"},
+		{[]string{"projects", "update", "5", "--icon-symbol"}, "--icon-symbol requires a value"},
+		{[]string{"projects", "update", "5", "--icon", gif}, `unsupported icon image type "image/gif"`},
+		{[]string{"projects", "update", "5", "--icon", "/nonexistent/icon.png"}, "open image"},
+		{[]string{"projects", "create", "--name", "X", "--icon", gif}, `unsupported icon image type "image/gif"`},
+		{[]string{"projects", "create", "--name", "X", "--icon"}, "--icon requires a file path"},
+	} {
+		_, err := runCapture(t, tc.args...)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || exitCodeFor(err) != 1 {
+			t.Fatalf("%v: err = %v (exit %d), want %q", tc.args, err, exitCodeFor(err), tc.want)
+		}
+	}
+}
+
+func TestProjectsIconUploadNeedsAnAgent(t *testing.T) {
+	setAgentEnvNoSlug(t, "http://127.0.0.1:1")
+	_, err := runCapture(t, "projects", "update", "5", "--icon", writeTestPNG(t))
+	if err == nil || !strings.Contains(err.Error(), "agent slug is not set") {
+		t.Fatalf("err = %v, want agent slug required", err)
+	}
+}
+
+func TestProjectsHelpDescribesTheIcon(t *testing.T) {
+	setAgentEnv(t, "http://127.0.0.1:1")
+	for _, args := range [][]string{{"projects", "update", "--help"}, {"projects", "create", "--help"}} {
+		out, err := runCapture(t, args...)
+		if err != nil || !strings.Contains(out, "--icon PATH") || !strings.Contains(out, "--icon-color COLOR") {
+			t.Fatalf("%v: out = %q, err = %v", args, out, err)
 		}
 	}
 }
