@@ -1514,9 +1514,15 @@ func projects(args []string) error {
 	}
 }
 
+const projectIconFlagsUsage = `  --icon PATH sets the project's icon: its app's icon (PNG, JPEG or WEBP, square, up to 5 MB),
+  shown on its task rows. Without one, --icon-symbol NAME (a line icon, such as rocket or globe) in
+  --icon-color COLOR (zinc, red, orange, amber, emerald, teal, sky or violet) shows, and without
+  either, the project's first letter.`
+
 func projectCreate(args []string) error {
-	usage := "usage: missionbase-agent projects create --name NAME [--description-file PATH] [--kind KIND] [--status STATUS]"
+	usage := "usage: missionbase-agent projects create --name NAME [--description-file PATH] [--kind KIND] [--status STATUS] [--icon PATH] [--icon-symbol NAME] [--icon-color COLOR]\n" + projectIconFlagsUsage
 	payload := map[string]string{}
+	iconPath := ""
 
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -1538,11 +1544,17 @@ func projectCreate(args []string) error {
 			i++
 		case "--description":
 			return fmt.Errorf("--description is not supported; use --description-file PATH")
-		case "--kind", "--status":
+		case "--kind", "--status", "--icon-symbol", "--icon-color":
 			if i+1 >= len(args) {
 				return fmt.Errorf("%s requires a value", args[i])
 			}
-			payload[strings.TrimPrefix(args[i], "--")] = args[i+1]
+			payload[strings.ReplaceAll(strings.TrimPrefix(args[i], "--"), "-", "_")] = args[i+1]
+			i++
+		case "--icon":
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
+				return fmt.Errorf("--icon requires a file path")
+			}
+			iconPath = args[i+1]
 			i++
 		case "--help", "-h":
 			fmt.Println(usage)
@@ -1555,13 +1567,18 @@ func projectCreate(args []string) error {
 	if strings.TrimSpace(payload["name"]) == "" {
 		return fmt.Errorf("--name is required")
 	}
+	if iconPath != "" {
+		return apiImageMultipart(http.MethodPost, "/api/v1/projects", payload, "icon_image", iconPath, true)
+	}
 	return apiPostJSON("/api/v1/projects", payload)
 }
 
-const projectsUpdateUsage = `usage: missionbase-agent projects update <project-id> [--name NAME] [--description-file PATH] [--kind project|ongoing] [--status STATUS] [--flow simple|software] [--json]
+const projectsUpdateUsage = `usage: missionbase-agent projects update <project-id> [--name NAME] [--description-file PATH] [--kind project|ongoing] [--status STATUS] [--flow simple|software] [--icon PATH | --remove-icon] [--icon-symbol NAME] [--icon-color COLOR] [--json]
   --flow sets which task statuses the project uses: simple (the default: backlog, todo, planning,
   in_progress, done, not_doing) or software (adds review, ready_to_deploy and deployed). Switching to
-  simple moves its review, ready_to_deploy and deployed tasks to in_progress.`
+  simple moves its review, ready_to_deploy and deployed tasks to in_progress.
+` + projectIconFlagsUsage + `
+  --remove-icon removes the icon image. --icon-symbol "" and --icon-color "" clear those.`
 
 // projectUpdate changes a project's name, description, kind, status or flow
 // (#709). Only the flags given are sent, so the rest of the project stays as
@@ -1569,9 +1586,25 @@ const projectsUpdateUsage = `usage: missionbase-agent projects update <project-i
 func projectUpdate(args []string) error {
 	projectID := ""
 	payload := map[string]string{}
+	iconPath := ""
+	removeIcon := false
 
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--icon-symbol", "--icon-color":
+			if i+1 >= len(args) {
+				return fmt.Errorf("%s requires a value (\"\" clears it)", args[i])
+			}
+			payload[strings.ReplaceAll(strings.TrimPrefix(args[i], "--"), "-", "_")] = args[i+1]
+			i++
+		case "--icon":
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
+				return fmt.Errorf("--icon requires a file path")
+			}
+			iconPath = args[i+1]
+			i++
+		case "--remove-icon":
+			removeIcon = true
 		case "--name", "--kind", "--status", "--flow":
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
 				return fmt.Errorf("%s requires a value", args[i])
@@ -1613,11 +1646,28 @@ func projectUpdate(args []string) error {
 	if flow, ok := payload["flow"]; ok && !statuses.ValidFlow(flow) {
 		return fmt.Errorf("--flow must be %s, not %q", strings.Join(statuses.Flows, " or "), flow)
 	}
-	if len(payload) == 0 {
-		return fmt.Errorf("nothing to update; pass --name, --description-file, --kind, --status or --flow\n%s", projectsUpdateUsage)
+	if iconPath != "" && removeIcon {
+		return fmt.Errorf("pass --icon or --remove-icon, not both")
+	}
+	if len(payload) == 0 && iconPath == "" && !removeIcon {
+		return fmt.Errorf("nothing to update; pass --name, --description-file, --kind, --status, --flow, --icon, --remove-icon, --icon-symbol or --icon-color\n%s", projectsUpdateUsage)
 	}
 
-	return apiPatchJSON("/api/v1/projects/"+url.PathEscape(projectID), payload)
+	projectPath := "/api/v1/projects/" + url.PathEscape(projectID)
+	if removeIcon {
+		body, err := apiDeleteBody(projectPath + "/icon_image")
+		if err != nil {
+			return err
+		}
+		if len(payload) == 0 {
+			fmt.Println(string(body))
+			return nil
+		}
+	}
+	if iconPath != "" {
+		return apiImageMultipart(http.MethodPatch, projectPath, payload, "icon_image", iconPath, true)
+	}
+	return apiPatchJSON(projectPath, payload)
 }
 
 type activityResponse struct {
@@ -3691,6 +3741,13 @@ func addMultipartFile(writer *multipart.Writer, fieldName, path string) error {
 // profile_image file. It sends the agent header when one is configured, so an
 // agent can change its own image, but does not require it.
 func apiProfileImageMultipartAllowNoAgent(method, path string, fields map[string]string, imagePath string) error {
+	return apiImageMultipart(method, path, fields, "profile_image", imagePath, false)
+}
+
+// apiImageMultipart sends fields plus a validated image file as the field
+// named. With requireAgent, it refuses to run without an agent slug, as the
+// JSON commands do.
+func apiImageMultipart(method, path string, fields map[string]string, field, imagePath string, requireAgent bool) error {
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
 	for key, value := range fields {
@@ -3698,7 +3755,7 @@ func apiProfileImageMultipartAllowNoAgent(method, path string, fields map[string
 			return err
 		}
 	}
-	if err := addMultipartProfileImage(writer, imagePath); err != nil {
+	if err := addMultipartImage(writer, field, imagePath); err != nil {
 		return err
 	}
 	if err := writer.Close(); err != nil {
@@ -3707,6 +3764,9 @@ func apiProfileImageMultipartAllowNoAgent(method, path string, fields map[string
 	cfg, err := config.LoadAgent()
 	if err != nil {
 		return err
+	}
+	if requireAgent && cfg.AgentSlug == "" {
+		return fmt.Errorf("agent slug is not set; run `missionbase-agent use <slug>` in this directory or set MISSIONBASE_AGENT_SLUG")
 	}
 	client := httpclient.New(cfg)
 	var body []byte
@@ -3722,7 +3782,7 @@ func apiProfileImageMultipartAllowNoAgent(method, path string, fields map[string
 	return nil
 }
 
-func addMultipartProfileImage(writer *multipart.Writer, path string) error {
+func addMultipartImage(writer *multipart.Writer, field, path string) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open image %q: %w", path, err)
@@ -3747,13 +3807,13 @@ func addMultipartProfileImage(writer *multipart.Writer, path string) error {
 	switch contentType {
 	case "image/png", "image/jpeg", "image/webp":
 	default:
-		return fmt.Errorf("unsupported profile image type %q for %q (allowed: PNG, JPEG, WEBP)", contentType, path)
+		return fmt.Errorf("unsupported %s type %q for %q (allowed: PNG, JPEG, WEBP)", strings.ReplaceAll(field, "_", " "), contentType, path)
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
 	header := make(textproto.MIMEHeader)
-	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="profile_image"; filename="%s"`, escapeQuotes(filepath.Base(path))))
+	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="%s"; filename="%s"`, field, escapeQuotes(filepath.Base(path))))
 	header.Set("Content-Type", contentType)
 	part, err := writer.CreatePart(header)
 	if err != nil {
@@ -4257,11 +4317,13 @@ Agent work (text output by default; --json for scripts):
   activity project <id>               Query recent activity events with filters; concise text by default, --json for raw output
   projects activity <project-id>      Query recent activity events for an accessible project
   projects create --name NAME [--description-file PATH] [--kind KIND] [--status STATUS]
-                                      Create a project
+      [--icon PATH] [--icon-symbol NAME] [--icon-color COLOR]
+                                      Create a project; --icon uploads its icon (its app's icon.png)
   projects update <project-id> [--name NAME] [--description-file PATH]
-      [--kind project|ongoing] [--status STATUS] [--flow simple|software] [--json]
+      [--kind project|ongoing] [--status STATUS] [--flow simple|software]
+      [--icon PATH | --remove-icon] [--icon-symbol NAME] [--icon-color COLOR] [--json]
                                       Rename a project, replace its description, or change its kind,
-                                      status or flow (alias: projects edit); only the flags given change.
+                                      status, flow or icon (alias: projects edit); only the flags given change.
                                       --flow simple (the default) or software (adds review,
                                       ready_to_deploy, deployed) sets the task statuses it uses
   projects tasks <project-id>         Show open-category tasks in an accessible project by default
