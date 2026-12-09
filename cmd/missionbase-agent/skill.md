@@ -356,6 +356,10 @@ on the owner's answer is never a stall: their Inbox shows it.
 {{cli}} projects notes append [project-id] --body-file PATH
 {{cli}} projects notes edit [project-id] --body-file PATH --base-version VERSION_ID
 {{cli}} projects notes history [project-id]
+{{cli}} notes daily show [DATE|today]             # your owner's daily note
+{{cli}} notes daily append [DATE|today] --body-file PATH
+{{cli}} notes daily edit [DATE|today] --body-file PATH
+{{cli}} notes daily list [--before DATE]
 {{cli}} activity --date YYYY-MM-DD --project ID    # what happened on a day
 ```
 
@@ -370,6 +374,12 @@ on the owner's answer is never a stall: their Inbox shows it.
   page: read it first and pass the version you read as `--base-version`, which
   keeps entries appended since and refuses other changes.
 - Without a project id, the project resolves like `tasks ls`.
+- Daily notes are your owner's: one Markdown page per day for the day's
+  happenings, plans and thoughts, the same notes they keep in Missionbase.
+  Write in them when the owner asks you to log something. `append` adds to
+  the end of the day's note; prefer it. `edit` replaces the whole note: show
+  it first. DATE defaults to today in the owner's time zone. You reach your
+  owner's daily notes only.
 - `activity` lists the day's events across your owner's projects, oldest
   first (today in the owner's time zone by default).
 
