@@ -69,6 +69,8 @@ func run(args []string) error {
 		return work(args[1:])
 	case "scratchpad":
 		return scratchpad(args[1:])
+	case "notes":
+		return notesCommand(args[1:])
 	case "listen":
 		return listen(args[1:])
 	case "dm":
@@ -4098,6 +4100,14 @@ Commands:
   scratchpad show --user USER         Show a person's scratchpad
   scratchpad edit --user USER --body-file PATH
                                       Update a person's scratchpad from a file
+  notes daily show [DATE|today]       Print your owner's daily note (today in their time zone by default)
+  notes daily list [--before DATE] [--limit N]
+                                      List the days with notes, newest first
+  notes daily append [DATE|today] --body-file PATH
+                                      Add text to the end of the day's note
+  notes daily edit [DATE|today] --body-file PATH
+                                      Replace the day's note; show it first
+                                      --user ID|@mention must name your owner (the default)
   listen [--timeout N] [--offset ID] [--once]
                                       Long-poll for agent updates
   dm list [--limit N]                 List agent direct messages

@@ -15,7 +15,7 @@ There are two binaries with separate auth/config scopes:
 
 Each binary prints a manual for agents with `--skill`. It ships inside the binary (`cmd/<binary>/skill.md`, embedded at build time), needs no API key or network, and matches that release's commands: a test checks that every command and flag the manual names is in the binary's `--help`, so a renamed or removed command fails the build until the manual follows.
 
-- `missionbase-agent --skill`: the agent workflow. Linked folders, the statuses and what each means, `task start`, planning through Questions (and session mode) and question threads, approval then build, `task review` and deploying from Ready to Deploy, task chat, watching a project, linking tasks, project notes and activity.
+- `missionbase-agent --skill`: the agent workflow. Linked folders, the statuses and what each means, `task start`, planning through Questions (and session mode) and question threads, approval then build, `task review` and deploying from Ready to Deploy, task chat, watching a project, linking tasks, project notes, the owner's daily notes and activity.
 - `missionbase --skill`: the user CLI for an agent acting as the person: their work and day, tasks, projects, daily and project notes, activity and the raw helpers.
 
 The wrappers (`missionbase-claude`, `missionbase-codex`, `missionbase-prime`) pass `--skill` through unchanged. They set `MISSIONBASE_AGENT_SLUG`, and when `missionbase-<slug>` is on `PATH` the manual's commands name that wrapper (`missionbase-claude task start …`); otherwise they name `missionbase-agent`.
@@ -92,6 +92,8 @@ missionbase-agent me
 missionbase-agent work [--next|--next-task]
 missionbase-agent scratchpad show --user USER
 missionbase-agent scratchpad edit --user USER --body-file PATH
+missionbase-agent notes daily show [DATE|today]
+missionbase-agent notes daily append [DATE|today] --body-file PATH
 missionbase-agent listen --once
 missionbase-agent dm list
 missionbase-agent members
