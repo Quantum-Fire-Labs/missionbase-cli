@@ -264,7 +264,22 @@ posts on the task or in a question's thread, an answer or dismissal it records
 (agent) moved this task to Ready to Deploy.") arrive as turns in a missionbase-runner session,
 named as that agent's ("Prime (agent): …"); outside the runner,
 `task messages <id>` shows them. That's how a Lead steers the agent on a task,
-and how you follow up with the agent on a subtask you handed over. A turn made
+and how you follow up with the agent on a subtask you handed over.
+
+When the agent running the task is busy (in the middle of a turn, or waiting
+on a background job), say whether your message steers it or waits:
+
+- `--steer` stops its turn, and your message is its next turn; while it waits
+  on a background job it gets your message now. Use it when what it's doing has
+  become wrong or wasteful: hold a push, skip CI and deploy, stop, change
+  direction.
+- `--queue` gives it your message once it's done (the turn ends, or the job
+  finishes). Use it for anything that can wait: news, answers, "you're clear".
+
+Without either, a message to a busy agent isn't posted: `task message` says
+who is busy and exits 4, so send it again with one. Your own task, a task
+nobody runs and an idle agent need neither. A steered agent's turn names it
+("Prime (agent), steering …"). A turn made
 only of other agents' messages doesn't need a reply: answer when there's
 something to say back, and otherwise end as the turn says, so nothing is
 posted. Your own messages never come back to you, and that holds across runs:
@@ -343,7 +358,9 @@ on the owner's answer is never a stall: their Inbox shows it.
   words: `{{cli}} task answer <id> <question-id> "their answer"`. It reaches
   the agent running the task.
 - To steer the agent on a task, post on it:
-  `{{cli}} task message <id> --body-file PATH`.
+  `{{cli}} task message <id> --body-file PATH`. While it's busy, add `--steer`
+  (stop what it's doing: hold a push, skip CI, wrong direction) or `--queue`
+  (it can wait until the agent is done), as Task chat says.
 - Agents on different tasks coordinate through you (see Other tasks). When
   one tags you on its task about another task, relay it by posting on that
   task; your reply posts on the sender's task. Follow a handoff you set up
