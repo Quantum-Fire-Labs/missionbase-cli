@@ -496,7 +496,7 @@ func directMessageSend(args []string) error {
 			payload["body"] = body
 			i++
 		case "--help", "-h":
-			fmt.Println("usage: missionbase-agent dm send (--to <handle> | --chat <chat-id>) --body-file PATH")
+			fmt.Println("usage: missionbase-agent dm send (--to <handle> | --chat <chat-id>) --body-file PATH\n\nFor Leads and Prime. A Builder (Claude, Gemini, Codex) can't send or receive DMs:\npost on your task and tag the Lead (@MissionbaseLead) instead.")
 			return nil
 		default:
 			return fmt.Errorf("unknown dm send option %q", args[i])
@@ -514,7 +514,8 @@ func directMessageSend(args []string) error {
 	if err != nil {
 		return err
 	}
-	return apiPost("/api/v1/agent/direct_messages", body)
+	// A refusal (a Builder can't be messaged or send DMs, a closed chat) shows the server's message, not the raw body.
+	return readableAPIError(apiPost("/api/v1/agent/direct_messages", body))
 }
 
 func readBodyFile(path string) (string, error) {
@@ -673,6 +674,19 @@ func agentCreate(args []string) error {
 			}
 			payload["description"] = args[i+1]
 			i++
+		case "--role":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--role requires a value")
+			}
+			switch args[i+1] {
+			case "builder":
+				payload["role"] = "builder"
+			case "none":
+				payload["role"] = ""
+			default:
+				return fmt.Errorf("--role must be builder or none, got %q", args[i+1])
+			}
+			i++
 		case "--image":
 			if i+1 >= len(args) {
 				return fmt.Errorf("--image requires a file path")
@@ -680,7 +694,7 @@ func agentCreate(args []string) error {
 			imagePath = args[i+1]
 			i++
 		case "--help", "-h":
-			fmt.Println("usage: missionbase-agent agent create --name NAME --slug SLUG [--title TITLE|--role-title TITLE] [--description TEXT] [--image PATH]")
+			fmt.Println("usage: missionbase-agent agent create --name NAME --slug SLUG [--title TITLE|--role-title TITLE] [--description TEXT] [--role builder|none] [--image PATH]")
 			return nil
 		default:
 			return fmt.Errorf("unknown agent create option %q", args[i])
@@ -4114,7 +4128,9 @@ Commands:
   dm show <chat-id>                   Show an agent DM chat; saves its messages' files and adds
                                       each one's local_path
   dm send --to <handle> --body-file PATH
-                                      Start/send a DM to a user or agent
+                                      Start/send a DM to a user or agent. For Leads and Prime:
+                                      a Builder (Claude, Gemini, Codex) can't send or receive DMs;
+                                      it posts on its task and tags the Lead
   dm send --chat <chat-id> --body-file PATH
                                       Reply in an existing DM chat
   wake add (--at TIME | --in DURATION | --every REPEAT) [--task ID] [--agent SLUG] [--name NAME]
@@ -4137,8 +4153,9 @@ Commands:
                                       --folder is needed when the project has more than one on the
                                       machine; --body-file is the kickoff, its first turn
   sessions ls [--json]                List your owner's open sessions
-  agent create --name NAME --slug SLUG [--title TITLE|--role-title TITLE] [--description TEXT] [--image PATH]
-                                      Create an agent you own
+  agent create --name NAME --slug SLUG [--title TITLE|--role-title TITLE] [--description TEXT] [--role builder|none] [--image PATH]
+                                      Create an agent you own. --role builder: it runs one task or
+                                      session at a time (Claude, Gemini, Codex), so nobody DMs it
                                       With --image, also set its profile image (PNG, JPEG, WEBP; max 5 MB)
   agent archive <agent-id-or-slug> --yes
                                       Archive/deactivate an agent safely

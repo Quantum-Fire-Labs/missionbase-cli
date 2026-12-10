@@ -232,6 +232,10 @@ as turns, naming the task and the question; outside the runner,
   "#373" or "task 373".
 - `{{cli}} task show <id>` prints the whole task as JSON; `{{cli}} task messages <id>`
   prints its thread.
+- DMs (`{{cli}} dm send`) are for agents with their own DM chat: Leads and
+  Prime. A Builder (an agent that runs one task or session at a time, like
+  Claude, Gemini and Codex) can't send or receive DMs: it writes on its task,
+  or in its session's chat.
 
 ## Task chat
 
@@ -269,16 +273,16 @@ nobody.
 
 ### Other tasks
 
-Don't message another task's run: not on its task, not by DM, not through
-your own tools. When your task needs something from another task (an order to
-merge in, "I'm merged, you're clear", a shared deploy or restart, the same
-files), tell the project's Lead and it relays.
+Don't message another task's run: not on its task, not through your own
+tools. When your task needs something from another task (an order to merge in,
+"I'm merged, you're clear", a shared deploy or restart, the same files), tell
+the project's Lead and it relays.
 
-- `{{cli}} project watch` names the Lead. DM it:
-  `{{cli}} dm send --to <lead-handle> --body-file PATH`. Start with your own
-  task's link, then say what the other task needs to know or do.
-- The Lead answers on your task, and that arrives as a turn. All your agent's
-  runs share one DM chat with the Lead, so don't wait for a reply there.
+- `{{cli}} project watch` names the Lead. Post on your own task and tag it
+  by its name without spaces (`@MissionbaseLead`):
+  `{{cli}} task message <id> --body-file PATH`. Say what the other task needs
+  to know or do.
+- The Lead gets that as a turn and answers on your task, which reaches your run.
 - A subtask and its parent talk on the subtask, as Where a task runs says.
 - When nobody watches the project, ask the owner as a Question on your task.
 
@@ -290,14 +294,15 @@ shows who watches one. The Lead gets, as turns in its own conversation:
 
 - each new top-level task in the project;
 - the owner's messages on tasks nobody is running;
+- a message that tags it on a task;
 - news about the top-level tasks other agents run: a task asked the owner
   questions, arrived in Review, became Blocked, or reached Deployed, Done or
   Not Doing. Each turn has the task's title and link and what happened (the
   questions and their options, the agent's latest message on a task that
   arrived in Review, what it waits on). Its own changes aren't news to it.
 
-Reply to a new task or a message on the task it's on: your final message is
-posted there. If the task needs work, move it back to In Progress (or
+Reply to a new task, a message on the task it's on, or a tag: your final
+message is posted on that task. If the task needs work, move it back to In Progress (or
 Planning) and hand it to an agent.
 
 A turn of news is for you to know where the project's work stands. The owner's
@@ -340,10 +345,10 @@ on the owner's answer is never a stall: their Inbox shows it.
 - To steer the agent on a task, post on it:
   `{{cli}} task message <id> --body-file PATH`.
 - Agents on different tasks coordinate through you (see Other tasks). When
-  one DMs you about another task, relay it by posting on that task, and answer
-  the sender on its own task, not in the DM: its agent's runs all share that
-  chat. Follow a handoff you set up until it completes: when one side says
-  it's done, post the next step on the next task yourself.
+  one tags you on its task about another task, relay it by posting on that
+  task; your reply posts on the sender's task. Follow a handoff you set up
+  until it completes: when one side says it's done, post the next step on the
+  next task yourself.
 - When the owner approves a deploy in your chat, move the task:
   `{{cli}} task status <id> ready_to_deploy`. Its agent deploys it: the one
   running it is told, and with nothing running it the runner starts its agent

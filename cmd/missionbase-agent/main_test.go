@@ -1206,6 +1206,30 @@ func TestDirectMessageSendNormalizesEscapedNewlines(t *testing.T) {
 	}
 }
 
+// A Builder can't be messaged directly or send DMs (Missionbase #874): the server's refusal is what the agent reads.
+func TestDirectMessageSendShowsRefusal(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"error":{"code":"validation_error","message":"Claude is a Builder: it can't send DMs. Post on your task and tag the Lead instead.","details":{}}}`))
+	}))
+	defer server.Close()
+
+	bodyFile := writeTextFile(t, "dm.md", "Merge order?")
+	setAgentEnv(t, server.URL)
+	err := run([]string{"dm", "send", "--to", "missionbase-lead", "--body-file", bodyFile})
+	if err == nil {
+		t.Fatal("dm send succeeded, want the refusal")
+	}
+	want := "Claude is a Builder: it can't send DMs. Post on your task and tag the Lead instead. (HTTP 422 validation_error)"
+	if err.Error() != want {
+		t.Fatalf("error = %q, want %q", err.Error(), want)
+	}
+	if code := exitCodeFor(err); code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+}
+
 func TestConversationCommentPostsComment(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
