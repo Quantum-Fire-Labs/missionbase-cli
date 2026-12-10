@@ -25,6 +25,7 @@ import (
 // Exit codes. Everything not listed here exits 1.
 const (
 	exitConflict          = 3 // HTTP 409, e.g. task start while work runs elsewhere
+	exitAgentBusy         = 4 // task message to another agent busy on the task, without --steer or --queue (#900)
 	exitProjectUnresolved = 5 // no --project, .missionbase/project.json or default project
 	exitWaitTimeout       = 6 // task questions --wait timed out with questions still open
 )

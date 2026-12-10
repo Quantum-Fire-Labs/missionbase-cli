@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -1008,7 +1009,7 @@ func discussionConvert(args []string) error {
 }
 
 func discussionMessage(args []string, commandName string) error {
-	usage := "usage: missionbase-agent " + commandName + " <discussion-id> --body-file PATH [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]"
+	usage := "usage: missionbase-agent " + commandName + " <discussion-id> --body-file PATH [--steer | --queue] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]"
 	if len(args) < 1 {
 		return fmt.Errorf("%s", usage)
 	}
@@ -1046,6 +1047,10 @@ func postDiscussionMessage(discussionID string, args []string, usage string, com
 			}
 			blobs = append(blobs, args[i+1])
 			i++
+		case "--steer", "--queue":
+			if err := setDeliveryMode(payload, args[i]); err != nil {
+				return err
+			}
 		case "--help", "-h":
 			fmt.Println(usage)
 			return nil
@@ -1058,15 +1063,7 @@ func postDiscussionMessage(discussionID string, args []string, usage string, com
 	if strings.TrimSpace(payload["message"]) == "" && len(attaches) == 0 && len(blobs) == 0 {
 		return fmt.Errorf("--body or at least one attachment is required")
 	}
-	path := "/api/v1/conversations/" + url.PathEscape(discussionID) + "/comments"
-	if len(attaches) > 0 || len(blobs) > 0 {
-		return apiPostMultipart(path, payload, attaches, blobs)
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	return apiPost(path, body)
+	return postAgentMessage("/api/v1/conversations/"+url.PathEscape(discussionID)+"/comments", payload, attaches, blobs)
 }
 
 func document(args []string) error {
@@ -2587,7 +2584,7 @@ func members(args []string) error {
 
 func task(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: missionbase-agent task show <task-id> OR missionbase-agent task create --title TITLE [--project ID | --cwd DIR] [--status KEY] [--start [--force]] [--deadline YYYY-MM-DD] [--assign-agent slug | --assign-user ID|@mention] [--body-file PATH] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task update <task-id> [--title TITLE] [--body-file PATH] [--deadline YYYY-MM-DD | --no-deadline] OR missionbase-agent task assign <task-id> (--user ID|@mention | --agent slug) OR missionbase-agent task unassign <task-id> (--user ID|@mention | --agent slug | --self) OR missionbase-agent task message <task-id> --body-file PATH [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task status <task-id> <status> [--session | --questions] OR missionbase-agent task move <task-id> --project PROJECT_ID OR missionbase-agent task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH) OR missionbase-agent task messages <task-id> [--limit N] OR missionbase-agent task participants <list|add> <task-id> [--user ID|@mention | --agent slug]")
+		return fmt.Errorf("usage: missionbase-agent task show <task-id> OR missionbase-agent task create --title TITLE [--project ID | --cwd DIR] [--status KEY] [--start [--force]] [--deadline YYYY-MM-DD] [--assign-agent slug | --assign-user ID|@mention] [--body-file PATH] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task update <task-id> [--title TITLE] [--body-file PATH] [--deadline YYYY-MM-DD | --no-deadline] OR missionbase-agent task assign <task-id> (--user ID|@mention | --agent slug) OR missionbase-agent task unassign <task-id> (--user ID|@mention | --agent slug | --self) OR missionbase-agent task message <task-id> --body-file PATH [--steer | --queue] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task status <task-id> <status> [--session | --questions] OR missionbase-agent task move <task-id> --project PROJECT_ID OR missionbase-agent task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH) OR missionbase-agent task messages <task-id> [--limit N] OR missionbase-agent task participants <list|add> <task-id> [--user ID|@mention | --agent slug]")
 	}
 
 	if alwaysJSONTaskCommands[args[0]] {
@@ -2921,9 +2918,88 @@ func taskUnassignAgent(taskID, slug string) error {
 	return apiDelete(path)
 }
 
+const taskMessageUsage = `usage: missionbase-agent task message <task-id> --body-file PATH [--steer | --queue] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]
+  On a task another agent runs and is busy on (mid-turn, or waiting on a background job), say which:
+    --steer  stop what it's doing: its turn stops and your message is its next turn (while it waits on a
+             background job, it gets your message now). For course corrections: hold a push, skip CI and
+             deploy, stop, wrong direction.
+    --queue  it gets your message once it's done (the turn ends, or the job finishes). For anything that
+             can wait: FYIs, answers, "you're clear to merge".
+  Without either, a message to a busy agent isn't posted and the command exits 4. Your own task, a task nobody
+  runs and an idle agent need neither.`
+
+// setDeliveryMode sets steer or queue (#900) on a message payload; the two exclude each other.
+func setDeliveryMode(payload map[string]string, flag string) error {
+	mode := strings.TrimPrefix(flag, "--")
+	if current, ok := payload["mode"]; ok && current != mode {
+		return fmt.Errorf("--steer and --queue can't be used together")
+	}
+	payload["mode"] = mode
+	return nil
+}
+
+// postAgentMessage posts a task or conversation message and prints the response. A message to another agent
+// busy on the task without --steer or --queue (#900) is refused: the server's message says how, and it exits 4.
+// A steered or queued one also says on stderr what happened.
+func postAgentMessage(path string, payload map[string]string, attaches, blobs []string) error {
+	var body []byte
+	var err error
+	if len(attaches) > 0 || len(blobs) > 0 {
+		body, err = apiPostMultipartBody(path, payload, attaches, blobs)
+	} else {
+		var request []byte
+		if request, err = json.Marshal(payload); err == nil {
+			body, err = apiPostBody(path, request)
+		}
+	}
+	if err != nil {
+		err = readableAPIError(err)
+		var busy *apiError
+		if errors.As(err, &busy) && busy.code == "agent_busy" {
+			return withExitCode(exitAgentBusy, err)
+		}
+		return err
+	}
+	fmt.Println(string(body))
+	if note := deliveryNote(body); note != "" {
+		fmt.Fprintln(os.Stderr, note)
+	}
+	return nil
+}
+
+// deliveryNote says what a steered or queued message did, from the response's comment.delivery.
+func deliveryNote(body []byte) string {
+	var response struct {
+		Comment struct {
+			Delivery *struct {
+				Mode        string `json:"mode"`
+				Agent       string `json:"agent"`
+				StoppedTurn bool   `json:"stopped_turn"`
+			} `json:"delivery"`
+		} `json:"comment"`
+	}
+	if json.Unmarshal(body, &response) != nil || response.Comment.Delivery == nil {
+		return ""
+	}
+	d := response.Comment.Delivery
+	agent := d.Agent
+	if agent == "" {
+		agent = "the agent"
+	}
+	switch {
+	case d.Mode == "steer" && d.StoppedTurn:
+		return "Steered: " + agent + "'s turn is stopping; your message is its next turn."
+	case d.Mode == "steer":
+		return "Steered: " + agent + " gets your message now."
+	case d.Mode == "queue":
+		return "Queued: " + agent + " gets your message once it's done."
+	}
+	return ""
+}
+
 func taskMessage(args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("usage: missionbase-agent task message <task-id> --body-file PATH [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]")
+		return fmt.Errorf("%s", taskMessageUsage)
 	}
 	taskID := args[0]
 	payload := map[string]string{}
@@ -2955,8 +3031,12 @@ func taskMessage(args []string) error {
 			}
 			blobs = append(blobs, args[i+1])
 			i++
+		case "--steer", "--queue":
+			if err := setDeliveryMode(payload, args[i]); err != nil {
+				return err
+			}
 		case "--help", "-h":
-			fmt.Println("usage: missionbase-agent task message <task-id> --body-file PATH [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]")
+			fmt.Println(taskMessageUsage)
 			return nil
 		default:
 			return fmt.Errorf("unknown task message option %q", args[i])
@@ -2967,14 +3047,7 @@ func taskMessage(args []string) error {
 	if strings.TrimSpace(payload["message"]) == "" && len(attaches) == 0 && len(blobs) == 0 {
 		return fmt.Errorf("--body or at least one attachment is required")
 	}
-	if len(attaches) > 0 || len(blobs) > 0 {
-		return apiPostMultipart("/api/v1/tasks/"+url.PathEscape(taskID)+"/comments", payload, attaches, blobs)
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	return apiPost("/api/v1/tasks/"+url.PathEscape(taskID)+"/comments", body)
+	return postAgentMessage("/api/v1/tasks/"+url.PathEscape(taskID)+"/comments", payload, attaches, blobs)
 }
 
 const taskStatusUsage = `usage: missionbase-agent task status <task-id> <status> [--session | --questions]
@@ -4221,9 +4294,13 @@ Commands:
   task unassign <task-id> --agent slug
                                       Remove an agent assignment from a task
   task unassign <task-id> --self      Remove the current agent from a task
-  task message <task-id> --body-file PATH
+  task message <task-id> --body-file PATH [--steer | --queue]
       [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]
-                                      Post a Markdown-capable message to a task discussion
+                                      Post a Markdown-capable message to a task discussion. On a task another
+                                      agent runs and is busy on (mid-turn, or waiting on a background job) it's
+                                      refused (exit 4) unless you pick: --steer stops its turn and your message
+                                      is its next turn (now, if it's waiting on a job); --queue gives it your
+                                      message once it's done
   task status <task-id> <status>      Set status by key: triage, backlog, todo, blocked, planning, in_progress,
                                       review, ready_to_deploy, deployed, done, not_doing. The project's flow
                                       decides which are allowed (simple: backlog, todo, planning, in_progress,

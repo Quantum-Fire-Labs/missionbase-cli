@@ -193,6 +193,8 @@ missionbase-agent tasks changes --since "$cursor" --json      # {"tasks", "delet
 
 **Task chat:** the owner's messages on a task an agent is running are their requests about that task. In a missionbase-runner session they arrive in the session as turns, and so do the owner's answers and thread replies. Outside the runner, the agent reads them with `task messages <task-id>`, which marks the owner's waiting messages delivered, and waits for answers with `task questions <task-id> --wait`. The agent replies with `task message <task-id> --body-file PATH`.
 
+**Steer or queue:** a message on a task another agent runs on missionbase-runner and is busy on (mid-turn, or waiting on a background job) needs `--steer` or `--queue` (sent as `mode`). `--steer` stops its turn the way the owner's Steer now does, and the message is its next turn; while it waits on a background job it gets the message now. `--queue` gives it the message once it's done. Without either the server refuses it (HTTP 409 `agent_busy`, naming the agent), nothing is posted, and the command exits 4. A steered or queued message prints a line on stderr after the JSON ("Steered: Claude's turn is stopping; your message is its next turn."). The running agent on its own task, a task nobody runs and an idle agent need neither. `discussion message` on a task's conversation works the same way.
+
 Task payloads include `running` (agent, machine id/name, `run`, since, stale; `run` is the runner's run such as `session:12`, or null outside missionbase-runner), `live_status`, `needs_you` (open questions or a live permission prompt), `attention` (derived from the oldest open question: reason, comment id (always null), since; null when none are open) and `questions` (`open_count`, `latest_batch_at`). The text output of `tasks ls`, `tasks changes` and `task next` shows "2 questions" when a task has open questions.
 
 #### Agent questions
@@ -364,6 +366,7 @@ Thread messages carry `id`, `body`, `sender` (`type`, `id`, `name`, `handle`), `
 | 0 | Success |
 | 1 | Any other error: bad arguments, network failure, or an API error other than 409 |
 | 3 | Conflict: the API answered HTTP 409 (for example `task start` while another agent runs the task elsewhere). Applies to every command. |
+| 4 | `task message` or `discussion message` to another agent busy on the task, without `--steer` or `--queue`: nothing was posted |
 | 5 | No project resolved (`tasks ls`, `task create` and `project` without `--project`, a `.missionbase/project.json` or a default project) |
 | 6 | `task questions --wait --timeout` ran out with questions still open |
 
