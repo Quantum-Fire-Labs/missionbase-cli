@@ -31,10 +31,6 @@
 // task to ready_to_deploy (or telling the agent to) starts a deploy; the
 // agent then merges and deploys it and sets deployed.
 //
-// A todo or planning task has a planning mode: questions (the default) or
-// session (planned one-on-one with the owner in the task's chat; see
-// PlanningSession). The owner sets session in todo; task start keeps it.
-//
 // "Needs you" is not a status: a task needs its owner while it has open
 // questions or a live permission prompt (needs_you in task payloads).
 // needs_attention was a status until 2026-11, and complete was the closing
@@ -113,35 +109,16 @@ func RemovedIDFlag(flag string) error {
 	return fmt.Errorf("%s was removed: task statuses are fixed keys (%s); use %s", flag, strings.Join(Keys, ", "), replacement)
 }
 
-// Planning modes: how a task is planned with its owner (#346).
-// "questions" (the default) asks the owner Missionbase Questions; "session"
-// plans it one-on-one with an agent in the task's chat, without Questions.
-const (
-	PlanningQuestions = "questions"
-	PlanningSession   = "session"
-)
-
-// StatusArgs parses `task status <task-id> <status> [--session | --questions]`
-// and returns the task id and the PATCH payload: {"status": KEY}, plus
-// "planning_mode" when --session or --questions is given (the server refuses
-// session outside planning). usage is the command's usage line.
+// StatusArgs parses `task status <task-id> <status>` and returns the task id
+// and the PATCH payload, {"status": KEY}. It takes no options: any --flag is
+// refused as unknown. usage is the command's usage line.
 func StatusArgs(args []string, usage string) (string, map[string]string, error) {
 	var positional []string
-	mode := ""
 	for _, arg := range args {
-		switch arg {
-		case "--session", "--questions":
-			next := strings.TrimPrefix(arg, "--")
-			if mode != "" && mode != next {
-				return "", nil, fmt.Errorf("use --session or --questions, not both\n%s", usage)
-			}
-			mode = next
-		default:
-			if strings.HasPrefix(arg, "--") {
-				return "", nil, fmt.Errorf("unknown task status option %q\n%s", arg, usage)
-			}
-			positional = append(positional, arg)
+		if strings.HasPrefix(arg, "--") {
+			return "", nil, fmt.Errorf("unknown task status option %q\n%s", arg, usage)
 		}
+		positional = append(positional, arg)
 	}
 	if len(positional) != 2 {
 		return "", nil, fmt.Errorf("%s", usage)
@@ -153,9 +130,5 @@ func StatusArgs(args []string, usage string) (string, map[string]string, error) 
 	if err := RefuseSet(status); err != nil {
 		return "", nil, err
 	}
-	payload := map[string]string{"status": status}
-	if mode != "" {
-		payload["planning_mode"] = mode
-	}
-	return taskID, payload, nil
+	return taskID, map[string]string{"status": status}, nil
 }
