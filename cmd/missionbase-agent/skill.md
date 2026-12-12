@@ -25,8 +25,7 @@ pass `--project <id>`. A machine-wide default project doesn't count as linked.
 - **Backlog:** not for now: not planned yet, or work that shouldn't go ahead at
   the moment. Don't work on it.
 - **To Do:** the queue of work to plan. Agents pick it up with `task next`;
-  `task start` moves it to Planning. A To Do task can be in session mode ("To Do
-  · session with me"): it's planned one-on-one with the owner (see Planning).
+  `task start` moves it to Planning.
 - **Planning:** plan it with the owner. Don't build until the plan is approved.
 - **In Progress:** being built: someone is working on it now, or it's waiting
   on Questions you asked for that work. When nobody is working on it and nothing
@@ -129,14 +128,8 @@ the subtask reaches its agent. A subtask's agent doesn't hand it on further.
 
 ## Planning
 
-- **Through Questions** (the default): ask the decisions that are the owner's
+- **Through Questions**: ask the decisions that are the owner's
   to make (see Questions). Don't build until the plan is approved.
-- **Session mode** (`planning_mode: session`; `task next` and `task start` say
-  "· session with me"): the owner plans it with you one-on-one. Don't ask
-  Questions. After `task start`, post a short opening on the task (your
-  understanding, the main open decisions, your recommendation), then wait for
-  the owner and plan it with them in the task's chat. End the same way: the
-  plan in the task and one approval, which the owner can give in the chat.
 
 ## Questions
 

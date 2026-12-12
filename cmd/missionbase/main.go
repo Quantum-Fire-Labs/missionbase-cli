@@ -967,7 +967,7 @@ func task(args []string) error {
 		}
 		return apiGet(path)
 	case "--help", "-h":
-		fmt.Println("usage: missionbase task create --title TITLE [--project ID] [--body TEXT] [--deadline YYYY-MM-DD] [--start-on YYYY-MM-DD] [--status STATUS] [--assign-user ID] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]\n       missionbase task update <task-id> [--title TITLE] [--project ID] [--status STATUS] [--start-on YYYY-MM-DD | --no-start-on]\n       missionbase task status <task-id> <status> [--session | --questions]\n       missionbase task complete <task-id>\n       missionbase task message <task-id> --body TEXT [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]\n       missionbase task assign <task-id> --user ID|@mention\n       missionbase task unassign <task-id> --user ID|@mention\n       missionbase task participants list <task-id>\n       missionbase task participants add <task-id> --user ID|@mention\n       missionbase task <show|messages> <task-id> [--limit N]")
+		fmt.Println("usage: missionbase task create --title TITLE [--project ID] [--body TEXT] [--deadline YYYY-MM-DD] [--start-on YYYY-MM-DD] [--status STATUS] [--assign-user ID] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]\n       missionbase task update <task-id> [--title TITLE] [--project ID] [--status STATUS] [--start-on YYYY-MM-DD | --no-start-on]\n       missionbase task status <task-id> <status>\n       missionbase task complete <task-id>\n       missionbase task message <task-id> --body TEXT [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID]\n       missionbase task assign <task-id> --user ID|@mention\n       missionbase task unassign <task-id> --user ID|@mention\n       missionbase task participants list <task-id>\n       missionbase task participants add <task-id> --user ID|@mention\n       missionbase task <show|messages> <task-id> [--limit N]")
 		return nil
 	default:
 		return fmt.Errorf("unknown task command %q", args[0])
@@ -1490,7 +1490,7 @@ func validateStartOn(value string) error {
 	return nil
 }
 
-const taskStatusUsage = `usage: missionbase task status <task-id> <status> [--session | --questions]
+const taskStatusUsage = `usage: missionbase task status <task-id> <status>
   status is a key: triage, backlog, todo, blocked, planning, in_progress, review, ready_to_deploy, deployed,
   done, not_doing. The task's project flow decides which are allowed (simple: backlog, todo, planning,
   in_progress, done, not_doing; software: all of them); ` + "`missionbase projects task-statuses <project-id>`" + ` lists them.`
@@ -1507,7 +1507,7 @@ func taskStatus(args []string) error {
 	if err != nil {
 		return err
 	}
-	if payload["status"] == "done" && payload["planning_mode"] == "" {
+	if payload["status"] == "done" {
 		return taskComplete([]string{taskID})
 	}
 	return apiPatchJSON("/api/v1/tasks/"+url.PathEscape(taskID), payload)
@@ -1931,13 +1931,11 @@ Commands:
                                       Create a task
   task update <task-id> [--title TITLE] [--project ID]
                                       Update a task
-  task status <task-id> <status> [--session | --questions]
-                                      Set a task status by key: triage, backlog, todo, blocked, planning,
+  task status <task-id> <status>      Set a task status by key: triage, backlog, todo, blocked, planning,
                                       in_progress, review, ready_to_deploy, deployed, done, not_doing. The project's
                                       flow decides which are allowed (simple: backlog, todo, planning,
                                       in_progress, done, not_doing; software: all); projects
-                                      task-statuses <project-id> lists them. todo --session has it planned
-                                      one-on-one with you in the task's chat instead of through Questions
+                                      task-statuses <project-id> lists them
   task complete <task-id>             Mark a task done as the current user (same as task status <id> done)
   task message <task-id> --body TEXT  Add a task discussion message
   task assign <task-id> --user ID|@mention

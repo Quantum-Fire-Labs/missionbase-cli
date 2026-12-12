@@ -2584,7 +2584,7 @@ func members(args []string) error {
 
 func task(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: missionbase-agent task show <task-id> OR missionbase-agent task create --title TITLE [--project ID | --cwd DIR] [--status KEY] [--start [--force]] [--deadline YYYY-MM-DD] [--assign-agent slug | --assign-user ID|@mention] [--body-file PATH] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task update <task-id> [--title TITLE] [--body-file PATH] [--deadline YYYY-MM-DD | --no-deadline] OR missionbase-agent task assign <task-id> (--user ID|@mention | --agent slug) OR missionbase-agent task unassign <task-id> (--user ID|@mention | --agent slug | --self) OR missionbase-agent task message <task-id> --body-file PATH [--steer | --queue] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task status <task-id> <status> [--session | --questions] OR missionbase-agent task move <task-id> --project PROJECT_ID OR missionbase-agent task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH) OR missionbase-agent task messages <task-id> [--limit N] OR missionbase-agent task participants <list|add> <task-id> [--user ID|@mention | --agent slug]")
+		return fmt.Errorf("usage: missionbase-agent task show <task-id> OR missionbase-agent task create --title TITLE [--project ID | --cwd DIR] [--status KEY] [--start [--force]] [--deadline YYYY-MM-DD] [--assign-agent slug | --assign-user ID|@mention] [--body-file PATH] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task update <task-id> [--title TITLE] [--body-file PATH] [--deadline YYYY-MM-DD | --no-deadline] OR missionbase-agent task assign <task-id> (--user ID|@mention | --agent slug) OR missionbase-agent task unassign <task-id> (--user ID|@mention | --agent slug | --self) OR missionbase-agent task message <task-id> --body-file PATH [--steer | --queue] [--attach PATH] [--attach-blob SIGNED_ID_OR_SGID] OR missionbase-agent task status <task-id> <status> OR missionbase-agent task move <task-id> --project PROJECT_ID OR missionbase-agent task review <task-id> --body-file PATH (--item LINE ... | --items-file PATH) OR missionbase-agent task messages <task-id> [--limit N] OR missionbase-agent task participants <list|add> <task-id> [--user ID|@mention | --agent slug]")
 	}
 
 	if alwaysJSONTaskCommands[args[0]] {
@@ -3050,7 +3050,7 @@ func taskMessage(args []string) error {
 	return postAgentMessage("/api/v1/tasks/"+url.PathEscape(taskID)+"/comments", payload, attaches, blobs)
 }
 
-const taskStatusUsage = `usage: missionbase-agent task status <task-id> <status> [--session | --questions]
+const taskStatusUsage = `usage: missionbase-agent task status <task-id> <status>
   status is a key: triage, backlog, todo, blocked, planning, in_progress, review, ready_to_deploy, deployed,
   done, not_doing. The task's project flow decides which are allowed (simple: backlog, todo, planning,
   in_progress, done, not_doing; software: all of them); ` + "`missionbase-agent projects task-statuses <project-id>`" + ` lists them.
@@ -4305,8 +4305,6 @@ Commands:
                                       review, ready_to_deploy, deployed, done, not_doing. The project's flow
                                       decides which are allowed (simple: backlog, todo, planning, in_progress,
                                       done, not_doing; software: all); projects task-statuses <project-id> lists them.
-                                      todo --session: to be planned one-on-one with the owner in the task's chat
-                                      (no Questions); --questions: through Questions (the default). Also planning
   task block <task-id> [--by TASK-ID ...] [--note TEXT]
                                       Block a task (software flow) on other tasks, a note, or both. It goes back
                                       to where it was once every task it waits on is done, deployed or not_doing.

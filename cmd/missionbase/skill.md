@@ -51,9 +51,7 @@ missionbase task participants add <id> --user @handle
   decides which a task can take: simple (the default) uses `backlog`, `todo`,
   `planning`, `in_progress`, `done`, `not_doing`; software uses all of them
   (`missionbase projects task-statuses <project-id>` lists them). `complete` is
-  no longer a status: use `done`. To Do is the queue agents plan from;
-  `missionbase task status <id> todo --session` has it planned one-on-one with
-  the person in the task's chat instead of through Questions.
+  no longer a status: use `done`. To Do is the queue agents plan from.
 - `missionbase task create --title "..." --deadline YYYY-MM-DD --status todo --attach PATH`
   sets more at once; `missionbase task create --title "..." --start-on YYYY-MM-DD`
   makes a Backlog task that moves to To Do that day.

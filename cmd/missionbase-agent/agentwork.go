@@ -367,16 +367,14 @@ type taskProject struct {
 }
 
 type workTask struct {
-	ID          int64  `json:"id"`
-	Title       string `json:"title"`
-	Status      string `json:"status"`
-	StatusLabel string `json:"status_label"`
-	// PlanningMode: "questions" (the default) or "session" (#346).
-	PlanningMode string       `json:"planning_mode"`
-	Project      *taskProject `json:"project"`
-	Assignees    []workActor  `json:"assignees"`
-	Running      *workRunning `json:"running"`
-	LiveStatus   *struct {
+	ID          int64        `json:"id"`
+	Title       string       `json:"title"`
+	Status      string       `json:"status"`
+	StatusLabel string       `json:"status_label"`
+	Project     *taskProject `json:"project"`
+	Assignees   []workActor  `json:"assignees"`
+	Running     *workRunning `json:"running"`
+	LiveStatus  *struct {
 		Worker string `json:"worker"`
 		State  string `json:"state"`
 	} `json:"live_status"`
@@ -407,26 +405,13 @@ func (t workTask) openQuestions() string {
 	return plural(t.Questions.OpenCount, "question")
 }
 
-// label is the status label, with "· session with me" in session mode.
+// label is the status label (the key when the server sends no label).
 func (t workTask) label() string {
-	label := t.Status
 	if t.StatusLabel != "" {
-		label = t.StatusLabel
+		return t.StatusLabel
 	}
-	if t.session() {
-		label += " · session with me"
-	}
-	return label
+	return t.Status
 }
-
-// session: the owner plans this task one-on-one with the agent (planning mode "session").
-func (t workTask) session() bool {
-	return t.PlanningMode == statuses.PlanningSession
-}
-
-// sessionNote tells the agent how to plan a session-mode task.
-const sessionNote = "Session mode: plan it one-on-one with the owner in the task's chat. Don't ask Questions. " +
-	"Post a short opening on the task (your understanding, the main open decisions, your recommendation), then wait for the owner and plan it with them there."
 
 // place reads "omarchy-m3 · session 12", or "omarchy-m3" for a run outside missionbase-runner.
 func (r workRunning) place() string {
@@ -691,9 +676,6 @@ func taskStart(args []string) error {
 	fmt.Printf("Started #%d %q (%s) on %s\n", response.Task.ID, response.Task.Title, response.Task.label(), place.label())
 	for _, stopped := range response.Stopped {
 		fmt.Printf("Took over from %s\n", stopped.chip())
-	}
-	if response.Task.session() {
-		fmt.Println(sessionNote)
 	}
 	return nil
 }
@@ -1273,9 +1255,6 @@ func taskNext(args []string) error {
 	}
 	fmt.Printf("#%d %q (%s)\n", next.task.ID, next.task.Title, state)
 	fmt.Printf("Start it with: missionbase-agent task start %d\n", next.task.ID)
-	if next.task.session() {
-		fmt.Println("Session mode: the owner plans it with you one-on-one in the task's chat.")
-	}
 	return nil
 }
 
