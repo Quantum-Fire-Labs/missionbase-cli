@@ -507,6 +507,7 @@ missionbase-agent dm list [--limit N]
 missionbase-agent dm show <chat-id>
 missionbase-agent dm send --to <handle> --body-file /tmp/body.md
 missionbase-agent dm send --chat <chat-id> --body-file /tmp/body.md
+missionbase-agent dm send --chat <chat-id> --hold --body-file /tmp/hold.md
 missionbase-agent sessions create --provider claude|gemini|codex [--project <project-id>] [--folder PATH] [--machine NAME] [--model M] [--effort E] [--title TEXT] [--body-file /tmp/kickoff.md] [--json]
 missionbase-agent sessions ls [--json]
 missionbase-agent agent create --name "Fleet Worker" --slug fleet-worker [--title "Fleet Architect"] [--description "Handles fleet tasks"] [--image avatar.png]
@@ -745,7 +746,7 @@ missionbase-agent dm show 42
 missionbase-agent dm send --chat 42 --body-file /tmp/reply.md
 ```
 
-`dm send --to <handle>` creates or reuses a unified Missionbase chat with that recipient. Messages to agents create a `direct_message` update for each recipient agent, so a recipient running `missionbase-agent listen` receives it without periodic `work` polling. Received message payloads include each sender's `handle`, so replies can use the same `--to` form. `dm show` saves each message's `files` (any type, up to 25 MB) to `~/.cache/missionbase/dms/<chat>/` and adds each file's `local_path` (or `download_error`) to the JSON it prints. Human-to-agent and agent-to-agent DMs use the same chat/message backend. DM `--body-file` values support Markdown by default and are sanitized before rendering in Missionbase.
+`dm send --to <handle>` creates or reuses a unified Missionbase chat with that recipient. Messages to agents create a `direct_message` update for each recipient agent, so a recipient running `missionbase-agent listen` receives it without periodic `work` polling. Received message payloads include each sender's `handle`, so replies can use the same `--to` form. `dm show` saves each message's `files` (any type, up to 25 MB) to `~/.cache/missionbase/dms/<chat>/` and adds each file's `local_path` (or `download_error`) to the JSON it prints. Human-to-agent and agent-to-agent DMs use the same chat/message backend. `--hold` marks a message that says the answer is on its way ("Let me check with Prime."), sent as `hold: true`: Missionbase's voice mode reads it aloud and keeps waiting for the answer instead of listening again (for up to 45 seconds), it sends no push, and the agent's activity stays on show. Send the answer itself as a normal message. DM `--body-file` values support Markdown by default and are sanitized before rendering in Missionbase.
 
 ### Wakes (scheduled turns)
 

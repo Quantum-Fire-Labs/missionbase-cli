@@ -470,8 +470,11 @@ func directMessage(args []string) error {
 
 func directMessageSend(args []string) error {
 	payload := map[string]string{}
+	hold := false
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
+		case "--hold":
+			hold = true
 		case "--chat":
 			if i+1 >= len(args) {
 				return fmt.Errorf("--chat requires a value")
@@ -497,7 +500,7 @@ func directMessageSend(args []string) error {
 			payload["body"] = body
 			i++
 		case "--help", "-h":
-			fmt.Println("usage: missionbase-agent dm send (--to <handle> | --chat <chat-id>) --body-file PATH\n\nFor Leads and Prime. A Builder (Claude, Gemini, Codex) can't send or receive DMs:\npost on your task and tag the Lead (@MissionbaseLead) instead.")
+			fmt.Println("usage: missionbase-agent dm send (--to <handle> | --chat <chat-id>) [--hold] --body-file PATH\n\nFor Leads and Prime. A Builder (Claude, Gemini, Codex) can't send or receive DMs:\npost on your task and tag the Lead (@MissionbaseLead) instead.\n\n--hold  The message says the answer is on its way (\"Let me check with Prime.\"): voice mode\n        reads it aloud and keeps waiting for the answer instead of listening again, and\n        it sends no push. Send the answer as a normal message.")
 			return nil
 		default:
 			return fmt.Errorf("unknown dm send option %q", args[i])
@@ -511,7 +514,14 @@ func directMessageSend(args []string) error {
 		return fmt.Errorf("--body is required")
 	}
 
-	body, err := json.Marshal(payload)
+	request := map[string]any{}
+	for key, value := range payload {
+		request[key] = value
+	}
+	if hold {
+		request["hold"] = true
+	}
+	body, err := json.Marshal(request)
 	if err != nil {
 		return err
 	}
@@ -4206,6 +4216,9 @@ Commands:
                                       it posts on its task and tags the Lead
   dm send --chat <chat-id> --body-file PATH
                                       Reply in an existing DM chat
+      --hold                          The message says the answer is on its way ("Let me check
+                                      with Prime."): voice mode reads it and keeps waiting for
+                                      the answer instead of listening again; no push
   wake add (--at TIME | --in DURATION | --every REPEAT) [--task ID] [--agent SLUG] [--name NAME]
       [--quiet TEXT] [--background [--cli agy|claude] [--model M] [--effort E] [--cwd DIR]
       [--permission-mode MODE] [--arg ARG ...]] [--json] NOTE

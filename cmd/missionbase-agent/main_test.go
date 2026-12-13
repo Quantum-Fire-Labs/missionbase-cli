@@ -1206,6 +1206,47 @@ func TestDirectMessageSendNormalizesEscapedNewlines(t *testing.T) {
 	}
 }
 
+// --hold (Missionbase #1013): the message says the answer is on its way, sent as hold: true; without it, no hold.
+func TestDirectMessageSendHold(t *testing.T) {
+	var payloads []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/agent/direct_messages" {
+			t.Fatalf("request = %s %s, want POST /api/v1/agent/direct_messages", r.Method, r.URL.Path)
+		}
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatalf("decode body: %v", err)
+		}
+		payloads = append(payloads, payload)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"message":{"id":321,"hold":true}}`))
+	}))
+	defer server.Close()
+
+	bodyFile := writeTextFile(t, "dm.md", "Let me check with Prime.")
+	setAgentEnv(t, server.URL)
+	if err := run([]string{"dm", "send", "--chat", "42", "--hold", "--body-file", bodyFile}); err != nil {
+		t.Fatalf("run dm send --hold: %v", err)
+	}
+	if err := run([]string{"dm", "send", "--to", "daniel", "--body-file", bodyFile}); err != nil {
+		t.Fatalf("run dm send: %v", err)
+	}
+
+	if len(payloads) != 2 {
+		t.Fatalf("requests = %d, want 2", len(payloads))
+	}
+	held := payloads[0]
+	if held["hold"] != true || held["chat_id"] != "42" || held["body"] != "Let me check with Prime." {
+		t.Fatalf("--hold payload = %v, want hold true, chat_id 42 and the body", held)
+	}
+	if _, ok := payloads[1]["hold"]; ok {
+		t.Fatalf("payload without --hold = %v, want no hold", payloads[1])
+	}
+	if payloads[1]["to"] != "daniel" {
+		t.Fatalf("payload to = %v, want daniel", payloads[1]["to"])
+	}
+}
+
 // A Builder can't be messaged directly or send DMs (Missionbase #874): the server's refusal is what the agent reads.
 func TestDirectMessageSendShowsRefusal(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
