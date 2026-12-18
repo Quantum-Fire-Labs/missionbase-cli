@@ -76,6 +76,8 @@ func run(args []string) error {
 		return listen(args[1:])
 	case "dm":
 		return directMessage(args[1:])
+	case "draft", "drafts":
+		return draftCommand(args[1:])
 	case "wake", "wakes":
 		return wakeCommand(args[1:])
 	case "sessions", "session":
@@ -4492,6 +4494,14 @@ Agent work (text output by default; --json for scripts):
                                       Fields: id, key, name, category, position, color,
                                       default_open, primary_done, primary_canceled, archived
   projects statuses <project-id>      Alias for projects task-statuses
+  draft create --kind email|sms (--chat ID | --task ID) --from ACCOUNT --to RECIPIENT
+      [--cc CC] [--bcc BCC] [--subject SUBJECT] --body-file PATH [--attach PATH ...] [--json]
+                                      Create an interactive Email or SMS draft card in a chat or task
+  draft update <id> [--from ACCOUNT] [--to RECIPIENT] [--cc CC] [--bcc BCC]
+      [--subject SUBJECT] [--body-file PATH] [--attach PATH ...] [--clear-attachments] [--json]
+                                      Revise a draft card in place (increments version; resets approved -> draft)
+  draft show <id> [--json]            Show a draft card's current fields (including owner edits) and attachment URLs
+  draft mark-sent <id> [--json]       Mark an approved draft card as sent after delivering via Gmail/Quo
   get /api/path                       GET an API path and print JSON
   update [--check] [--force]          Update this CLI from GitHub Releases
   version                             Show CLI version
