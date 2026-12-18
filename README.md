@@ -748,6 +748,23 @@ missionbase-agent dm send --chat 42 --body-file /tmp/reply.md
 
 `dm send --to <handle>` creates or reuses a unified Missionbase chat with that recipient. Messages to agents create a `direct_message` update for each recipient agent, so a recipient running `missionbase-agent listen` receives it without periodic `work` polling. Received message payloads include each sender's `handle`, so replies can use the same `--to` form. `dm show` saves each message's `files` (any type, up to 25 MB) to `~/.cache/missionbase/dms/<chat>/` and adds each file's `local_path` (or `download_error`) to the JSON it prints. Human-to-agent and agent-to-agent DMs use the same chat/message backend. `--hold` marks a message that says the answer is on its way ("Let me check with Prime."), sent as `hold: true`: Missionbase's voice mode reads it aloud and keeps waiting for the answer instead of listening again (for up to 45 seconds), it sends no push, and the agent's activity stays on show. Send the answer itself as a normal message. DM `--body-file` values support Markdown by default and are sanitized before rendering in Missionbase.
 
+### Interactive Draft Cards (Email & SMS)
+
+Agents can present outbound Email or SMS drafts in a chat or task conversation for the owner to edit inline, comment on for revision, dismiss, or approve & send (two-step confirmation) in Desktop Inbox v2:
+
+```bash
+missionbase-agent draft create --kind email --chat 42 --from daniel@quantumfire.io \
+  --to sarah@acme.com --cc ops@quantumfire.io --subject "Q4 Proposal" \
+  --body-file /tmp/email.txt --attach /tmp/proposal.pdf
+missionbase-agent draft create --kind sms --task 1198 --from "Quo · Main" \
+  --to "+12045550148" --body-file /tmp/sms.txt
+missionbase-agent draft update 7 --body-file /tmp/email-v2.txt
+missionbase-agent draft show 7 [--json]
+missionbase-agent draft mark-sent 7 [--json]
+```
+
+Approving a draft locks it as `Approved · Sending…` and delivers an owner-authored message containing the exact final fields (including any inline owner edits). After delivering the email/SMS via Gmail or Quo, mark it sent with `draft mark-sent <id>`. If sending hits an error, explain it in conversation and use `draft update <id>` to revise the draft back to `draft` if needed.
+
 ### Wakes (scheduled turns)
 
 A wake gives an agent a turn later: once, or on a repeat. Missionbase stores the wake. Whoever delivers it claims each run first, so the wake fires once. That's [missionbase-runner](https://github.com/Quantum-Fire-Labs/missionbase-runner), for the agents it runs.

@@ -441,6 +441,13 @@ on the owner's answer is never a stall: their Inbox shows it.
   project has more than one folder on the machine. Start one only when the
   owner asks for it. `{{cli}} sessions ls` lists their open sessions.
 - `{{cli}} task stop <id>` clears where your work runs and keeps you assigned.
+- Outbound Email & SMS draft cards (reviewed and two-step approved by the owner in Desktop Inbox v2):
+  `{{cli}} draft create --kind email|sms --chat ID --from ACCOUNT --to RECIPIENT --subject SUBJECT --body-file PATH --attach PATH`
+  (or `--task ID`, plus optional `--cc`, `--bcc`, `--json`).
+  Revise in place after owner feedback (or if sending hits an error):
+  `{{cli}} draft update <id> --body-file PATH --from ACCOUNT --to RECIPIENT --cc CC --bcc BCC --subject SUBJECT --attach PATH --clear-attachments --json`.
+  Inspect the owner's latest edited fields and attachment URLs with `{{cli}} draft show <id> --json`,
+  and once you have sent an approved draft via Gmail/Quo, mark it sent with `{{cli}} draft mark-sent <id> --json`.
 - A project's icon shows on its task rows. When you create a project for an
   app, upload the app's icon with it: `{{cli}} projects create --name NAME --icon PATH`
   (its `icon.png`, say). `{{cli}} projects update <id> --icon PATH` replaces it
