@@ -2054,9 +2054,9 @@ func projectFiles(args []string) error {
 func projectFilesUsage() string {
 	return "usage: missionbase-agent projects files <project-id> [--query QUERY] [--filter all|docs|files] [--sort newest|name|type] [--page N] [--per-page N] [--folder-id FOLDER_ID|--folder FOLDER_ID|--root] [--recursive]\n" +
 		"       missionbase-agent projects files show <project-id> <file-id>\n" +
-		"       missionbase-agent projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]\n" +
-		"       missionbase-agent projects files create-artifact <project-id> (--file PATH|--stdin) --title TITLE [--description TEXT] [--folder FOLDER_ID|--root]\n" +
-		"       missionbase-agent projects files update <project-id> <file-id> [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]\n" +
+		"       missionbase-agent projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]\n" +
+		"       missionbase-agent projects files create-artifact <project-id> (--file PATH|--stdin) --title TITLE [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]\n" +
+		"       missionbase-agent projects files update <project-id> <file-id> [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]\n" +
 		"       missionbase-agent projects files message <project-id> <file-id> --body-file PATH [--attach PATH]\n" +
 		"       missionbase-agent projects files versions <project-id> <file-id>\n" +
 		"       missionbase-agent projects files upload-version <project-id> <file-id> --file PATH\n" +
@@ -2168,16 +2168,54 @@ func projectFileDiscussionID(projectID string, fileID string) (string, error) {
 	return discussionID, nil
 }
 
+func parseFileTaskID(value string) (int64, error) {
+	trimmed := strings.TrimPrefix(strings.TrimSpace(value), "#")
+	if trimmed == "" {
+		return 0, fmt.Errorf("--task requires a numeric task id like 1202 or #1202, got %q", value)
+	}
+	for _, r := range trimmed {
+		if r < '0' || r > '9' {
+			return 0, fmt.Errorf("--task requires a numeric task id like 1202 or #1202, got %q", value)
+		}
+	}
+	id, err := strconv.ParseInt(trimmed, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, fmt.Errorf("--task requires a numeric task id like 1202 or #1202, got %q", value)
+	}
+	return id, nil
+}
+
+func applyFileUploadTaskFields(fields map[string]string, hasTask bool, taskID int64, noTask bool) error {
+	if hasTask && noTask {
+		return fmt.Errorf("--task and --no-task cannot be used together")
+	}
+	if hasTask {
+		fields["task_id"] = strconv.FormatInt(taskID, 10)
+		return nil
+	}
+	if noTask {
+		return nil
+	}
+	if autoTaskID := runnerTaskID(); autoTaskID != "" {
+		fields["auto_task_id"] = autoTaskID
+	}
+	return nil
+}
+
 func projectFileUpload(args []string) error {
+	uploadUsage := "usage: missionbase-agent projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]"
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
-		fmt.Println("usage: missionbase-agent projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]")
+		fmt.Println(uploadUsage)
 		return nil
 	}
 	if len(args) < 1 {
-		return fmt.Errorf("usage: missionbase-agent projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]")
+		return fmt.Errorf("%s", uploadUsage)
 	}
 	fields := map[string]string{}
 	filePath := ""
+	hasTask := false
+	var taskID int64
+	noTask := false
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
 		case "--file", "--path":
@@ -2206,8 +2244,21 @@ func projectFileUpload(args []string) error {
 			i++
 		case "--root":
 			fields["folder_id"] = "root"
+		case "--task":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--task requires a value")
+			}
+			parsed, err := parseFileTaskID(args[i+1])
+			if err != nil {
+				return err
+			}
+			hasTask = true
+			taskID = parsed
+			i++
+		case "--no-task":
+			noTask = true
 		case "--help", "-h":
-			fmt.Println("usage: missionbase-agent projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]")
+			fmt.Println(uploadUsage)
 			return nil
 		default:
 			return fmt.Errorf("unknown projects files upload option %q", args[i])
@@ -2219,11 +2270,14 @@ func projectFileUpload(args []string) error {
 	if strings.TrimSpace(filePath) == "" {
 		return fmt.Errorf("--file is required")
 	}
+	if err := applyFileUploadTaskFields(fields, hasTask, taskID, noTask); err != nil {
+		return err
+	}
 	return apiPostSingleFileMultipart("/api/v1/projects/"+url.PathEscape(args[0])+"/files", fields, "file", filePath)
 }
 
 func projectFileCreateArtifact(args []string) error {
-	artifactHelp := "usage: missionbase-agent projects files create-artifact <project-id> (--file PATH|--stdin) --title TITLE [--description TEXT] [--folder FOLDER_ID|--root]\n\nCreates a missionbase_artifact from HTML. Artifacts are sandboxed interactive HTML with JavaScript enabled and a persisted shared JSON state bridge: loadState() and saveState(data). Artifact JavaScript cannot access the Missionbase app origin, DOM, local storage, auth tokens, or normal Missionbase APIs. Static .html uploads remain static previews."
+	artifactHelp := "usage: missionbase-agent projects files create-artifact <project-id> (--file PATH|--stdin) --title TITLE [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]\n\nCreates a missionbase_artifact from HTML. Artifacts are sandboxed interactive HTML with JavaScript enabled and a persisted shared JSON state bridge: loadState() and saveState(data). Artifact JavaScript cannot access the Missionbase app origin, DOM, local storage, auth tokens, or normal Missionbase APIs. Static .html uploads remain static previews."
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Println(artifactHelp)
 		return nil
@@ -2234,6 +2288,9 @@ func projectFileCreateArtifact(args []string) error {
 	fields := map[string]string{"file_type": "missionbase_artifact"}
 	filePath := ""
 	useStdin := false
+	hasTask := false
+	var taskID int64
+	noTask := false
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
 		case "--file", "--path":
@@ -2264,6 +2321,19 @@ func projectFileCreateArtifact(args []string) error {
 			i++
 		case "--root":
 			fields["folder_id"] = "root"
+		case "--task":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--task requires a value")
+			}
+			parsed, err := parseFileTaskID(args[i+1])
+			if err != nil {
+				return err
+			}
+			hasTask = true
+			taskID = parsed
+			i++
+		case "--no-task":
+			noTask = true
 		case "--help", "-h":
 			fmt.Println(artifactHelp)
 			return nil
@@ -2279,6 +2349,9 @@ func projectFileCreateArtifact(args []string) error {
 	}
 	if useStdin == (strings.TrimSpace(filePath) != "") {
 		return fmt.Errorf("provide exactly one of --file PATH or --stdin")
+	}
+	if err := applyFileUploadTaskFields(fields, hasTask, taskID, noTask); err != nil {
+		return err
 	}
 	return apiPostArtifactMultipart("/api/v1/projects/"+url.PathEscape(args[0])+"/files", fields, filePath, useStdin)
 }
@@ -2354,10 +2427,18 @@ func projectFileMove(args []string) error {
 }
 
 func projectFileUpdate(args []string) error {
-	if len(args) < 2 {
-		return fmt.Errorf("usage: missionbase-agent projects files update <project-id> <file-id> [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]")
+	updateUsage := "usage: missionbase-agent projects files update <project-id> <file-id> [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]"
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Println(updateUsage)
+		return nil
 	}
-	payload := map[string]string{}
+	if len(args) < 2 {
+		return fmt.Errorf("%s", updateUsage)
+	}
+	payload := map[string]any{}
+	hasTask := false
+	var taskID int64
+	noTask := false
 	for i := 2; i < len(args); i++ {
 		switch args[i] {
 		case "--title":
@@ -2380,15 +2461,36 @@ func projectFileUpdate(args []string) error {
 			i++
 		case "--root":
 			payload["parent_folder_id"] = "root"
+		case "--task":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--task requires a value")
+			}
+			parsed, err := parseFileTaskID(args[i+1])
+			if err != nil {
+				return err
+			}
+			hasTask = true
+			taskID = parsed
+			i++
+		case "--no-task":
+			noTask = true
 		case "--help", "-h":
-			fmt.Println("usage: missionbase-agent projects files update <project-id> <file-id> [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]")
+			fmt.Println(updateUsage)
 			return nil
 		default:
 			return fmt.Errorf("unknown projects files update option %q", args[i])
 		}
 	}
+	if hasTask && noTask {
+		return fmt.Errorf("--task and --no-task cannot be used together")
+	}
+	if hasTask {
+		payload["task_id"] = taskID
+	} else if noTask {
+		payload["task_id"] = nil
+	}
 	if len(payload) == 0 {
-		return fmt.Errorf("at least one of --title, --description, --folder, or --root is required")
+		return fmt.Errorf("at least one of --title, --description, --folder, --root, --task, or --no-task is required")
 	}
 	return apiPatchJSON("/api/v1/projects/"+url.PathEscape(args[0])+"/files/"+url.PathEscape(args[1]), payload)
 }
@@ -4461,17 +4563,17 @@ Agent work (text output by default; --json for scripts):
       [--folder-id FOLDER_ID|--folder FOLDER_ID|--root] [--recursive]
   projects files show <project-id> <file-id>
                                       Show file/document metadata and preview fields
-  projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]
-                                      Upload a file to Docs & Files
-  projects files create-artifact <project-id> (--file PATH|--stdin) --title TITLE [--description TEXT] [--folder FOLDER_ID|--root]
+  projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]
+                                      Upload a file to Docs & Files (auto-links to current task run)
+  projects files create-artifact <project-id> (--file PATH|--stdin) --title TITLE [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]
                                       Create sandboxed interactive HTML with persisted JSON state
   projects files mkdir <project-id> --title TITLE [--folder FOLDER_ID|--root]
                                       Create a Docs & Files folder
   projects files mv <project-id> <file-id> (--folder FOLDER_ID|--root)
                                       Move a file, document, or folder
   projects files update <project-id> <file-id> [--title TITLE] [--description TEXT]
-      [--folder FOLDER_ID|--root]
-                                      Update uploaded file metadata or placement
+      [--folder FOLDER_ID|--root] [--task ID|--no-task]
+                                      Update uploaded file metadata, placement, or linked task
   projects files message <project-id> <file-id> --body-file PATH [--attach PATH]
                                       Post a Markdown-capable message to a file/document discussion
   projects files versions <project-id> <file-id>

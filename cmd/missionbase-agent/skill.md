@@ -398,6 +398,22 @@ on the owner's answer is never a stall: their Inbox shows it.
 - `activity` lists the day's events across your owner's projects, oldest
   first (today in the owner's time zone by default).
 
+## Files & Mockups
+
+```sh
+{{cli}} projects files create-artifact <project-id> --file PATH --title TITLE [--task <id>|--no-task]
+{{cli}} projects files upload <project-id> --file PATH [--task <id>|--no-task]
+{{cli}} projects files upload-version <project-id> <file-id> --file PATH
+```
+
+- Publish UI mockups and interactive HTML previews as Missionbase artifacts
+  with `create-artifact`, and upload revisions with `upload-version`.
+- Artifacts and uploads created inside a task run automatically link to that
+  task so `/files/:id` shows the shared task conversation side-by-side. Pass
+  `--task <id>` to link a specific task explicitly, or `--no-task` to opt out
+  (use `{{cli}} projects files update <project-id> <file-id> [--task <id>|--no-task]`
+  to link or unlink an existing file).
+
 ## Reference
 
 - `{{cli}} tasks ls --needs-you` shows tasks waiting on the owner.

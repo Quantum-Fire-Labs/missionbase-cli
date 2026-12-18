@@ -815,18 +815,297 @@ func TestProjectsFilesCreateArtifact(t *testing.T) {
 	}
 }
 
+func TestProjectsFilesUploadAndArtifactTaskLinking(t *testing.T) {
+	type capturedRequest struct {
+		taskID     string
+		hasTaskID  bool
+		autoTaskID string
+		hasAuto    bool
+		fileType   string
+	}
+	var got capturedRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/projects/2/files" {
+			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		if err := r.ParseMultipartForm(1024 * 1024); err != nil {
+			t.Fatalf("parse multipart: %v", err)
+		}
+		got = capturedRequest{}
+		if v, ok := r.MultipartForm.Value["task_id"]; ok && len(v) > 0 {
+			got.taskID = v[0]
+			got.hasTaskID = true
+		}
+		if v, ok := r.MultipartForm.Value["auto_task_id"]; ok && len(v) > 0 {
+			got.autoTaskID = v[0]
+			got.hasAuto = true
+		}
+		if v, ok := r.MultipartForm.Value["file_type"]; ok && len(v) > 0 {
+			got.fileType = v[0]
+		}
+		_, _ = w.Write([]byte(`{"file":{"id":101}}`))
+	}))
+	defer server.Close()
+
+	txtFile := writeTextFile(t, "notes.txt", "hello")
+	htmlFile := writeTextFile(t, "mockup.html", "<div>Mockup</div>")
+
+	cases := []struct {
+		name           string
+		runnerRun      string
+		args           []string
+		wantTaskID     string
+		wantHasTaskID  bool
+		wantAutoTaskID string
+		wantHasAuto    bool
+	}{
+		{
+			name:          "upload explicit --task 1202",
+			args:          []string{"projects", "files", "upload", "2", "--file", txtFile, "--task", "1202"},
+			wantTaskID:    "1202",
+			wantHasTaskID: true,
+		},
+		{
+			name:          "upload explicit --task #1202 overrides runner env",
+			runnerRun:     "task:999",
+			args:          []string{"projects", "files", "upload", "2", "--file", txtFile, "--task", "#1202"},
+			wantTaskID:    "1202",
+			wantHasTaskID: true,
+		},
+		{
+			name:          "create-artifact explicit --task 1202",
+			args:          []string{"projects", "files", "create-artifact", "2", "--file", htmlFile, "--title", "Mockup", "--task", "1202"},
+			wantTaskID:    "1202",
+			wantHasTaskID: true,
+		},
+		{
+			name:          "create-artifact explicit --task #1202 overrides runner env",
+			runnerRun:     "task:999",
+			args:          []string{"projects", "files", "create-artifact", "2", "--file", htmlFile, "--title", "Mockup", "--task", "#1202"},
+			wantTaskID:    "1202",
+			wantHasTaskID: true,
+		},
+		{
+			name:           "upload auto-links from MISSIONBASE_RUNNER_RUN=task:1202",
+			runnerRun:      "task:1202",
+			args:           []string{"projects", "files", "upload", "2", "--file", txtFile},
+			wantAutoTaskID: "1202",
+			wantHasAuto:    true,
+		},
+		{
+			name:           "create-artifact auto-links from MISSIONBASE_RUNNER_RUN=task:1202",
+			runnerRun:      "task:1202",
+			args:           []string{"projects", "files", "create-artifact", "2", "--file", htmlFile, "--title", "Mockup"},
+			wantAutoTaskID: "1202",
+			wantHasAuto:    true,
+		},
+		{
+			name:      "upload --no-task suppresses auto-linking",
+			runnerRun: "task:1202",
+			args:      []string{"projects", "files", "upload", "2", "--file", txtFile, "--no-task"},
+		},
+		{
+			name:      "create-artifact --no-task suppresses auto-linking",
+			runnerRun: "task:1202",
+			args:      []string{"projects", "files", "create-artifact", "2", "--file", htmlFile, "--title", "Mockup", "--no-task"},
+		},
+		{
+			name:      "upload ignores non-task runner ref",
+			runnerRun: "session:12",
+			args:      []string{"projects", "files", "upload", "2", "--file", txtFile},
+		},
+		{
+			name:      "create-artifact ignores non-numeric task runner ref",
+			runnerRun: "task:abc",
+			args:      []string{"projects", "files", "create-artifact", "2", "--file", htmlFile, "--title", "Mockup"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setAgentEnv(t, server.URL)
+			if tc.runnerRun != "" {
+				t.Setenv(envRunnerRun, tc.runnerRun)
+			}
+			if err := run(tc.args); err != nil {
+				t.Fatalf("run(%v): %v", tc.args, err)
+			}
+			if got.hasTaskID != tc.wantHasTaskID || got.taskID != tc.wantTaskID {
+				t.Fatalf("task_id = (%v, %q), want (%v, %q)", got.hasTaskID, got.taskID, tc.wantHasTaskID, tc.wantTaskID)
+			}
+			if got.hasAuto != tc.wantHasAuto || got.autoTaskID != tc.wantAutoTaskID {
+				t.Fatalf("auto_task_id = (%v, %q), want (%v, %q)", got.hasAuto, got.autoTaskID, tc.wantHasAuto, tc.wantAutoTaskID)
+			}
+		})
+	}
+}
+
+func TestProjectsFilesUpdateTaskLinking(t *testing.T) {
+	var rawBody []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch || r.URL.Path != "/api/v1/projects/2/files/78" {
+			t.Fatalf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		var err error
+		rawBody, err = io.ReadAll(r.Body)
+		if err != nil {
+			t.Fatalf("read body: %v", err)
+		}
+		_, _ = w.Write([]byte(`{"file":{"id":78}}`))
+	}))
+	defer server.Close()
+
+	t.Run("link with --task 1202", func(t *testing.T) {
+		setAgentEnv(t, server.URL)
+		if err := run([]string{"projects", "files", "update", "2", "78", "--task", "1202"}); err != nil {
+			t.Fatalf("run update --task: %v", err)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(rawBody, &payload); err != nil {
+			t.Fatalf("unmarshal %q: %v", rawBody, err)
+		}
+		if len(payload) != 1 || payload["task_id"] != float64(1202) {
+			t.Fatalf("payload = %#v, want task_id=1202", payload)
+		}
+	})
+
+	t.Run("link with --task #1202 and --title", func(t *testing.T) {
+		setAgentEnv(t, server.URL)
+		if err := run([]string{"projects", "files", "update", "2", "78", "--title", "Mockup v2", "--task", "#1202"}); err != nil {
+			t.Fatalf("run update --task #: %v", err)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(rawBody, &payload); err != nil {
+			t.Fatalf("unmarshal %q: %v", rawBody, err)
+		}
+		if payload["title"] != "Mockup v2" || payload["task_id"] != float64(1202) {
+			t.Fatalf("payload = %#v, want title and task_id=1202", payload)
+		}
+	})
+
+	t.Run("unlink with --no-task sends explicit null", func(t *testing.T) {
+		setAgentEnv(t, server.URL)
+		if err := run([]string{"projects", "files", "update", "2", "78", "--no-task"}); err != nil {
+			t.Fatalf("run update --no-task: %v", err)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(rawBody, &payload); err != nil {
+			t.Fatalf("unmarshal %q: %v", rawBody, err)
+		}
+		val, exists := payload["task_id"]
+		if !exists || val != nil {
+			t.Fatalf("payload = %#v (raw %s), want task_id: null", payload, rawBody)
+		}
+	})
+
+	t.Run("update does not auto-link from MISSIONBASE_RUNNER_RUN", func(t *testing.T) {
+		setAgentEnv(t, server.URL)
+		t.Setenv(envRunnerRun, "task:1202")
+		if err := run([]string{"projects", "files", "update", "2", "78", "--title", "Renamed"}); err != nil {
+			t.Fatalf("run update --title: %v", err)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(rawBody, &payload); err != nil {
+			t.Fatalf("unmarshal %q: %v", rawBody, err)
+		}
+		if _, exists := payload["task_id"]; exists {
+			t.Fatalf("payload unexpectedly set task_id: %#v", payload)
+		}
+		if _, exists := payload["auto_task_id"]; exists {
+			t.Fatalf("payload unexpectedly set auto_task_id: %#v", payload)
+		}
+	})
+}
+
+func TestProjectsFilesTaskFlagValidation(t *testing.T) {
+	txtFile := writeTextFile(t, "notes.txt", "hello")
+	htmlFile := writeTextFile(t, "mockup.html", "<div>Mockup</div>")
+
+	cases := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{
+			name:    "upload rejects --task and --no-task together",
+			args:    []string{"projects", "files", "upload", "2", "--file", txtFile, "--task", "1202", "--no-task"},
+			wantErr: "--task and --no-task cannot be used together",
+		},
+		{
+			name:    "create-artifact rejects --task and --no-task together",
+			args:    []string{"projects", "files", "create-artifact", "2", "--file", htmlFile, "--title", "Mockup", "--no-task", "--task", "1202"},
+			wantErr: "--task and --no-task cannot be used together",
+		},
+		{
+			name:    "update rejects --task and --no-task together",
+			args:    []string{"projects", "files", "update", "2", "78", "--task", "1202", "--no-task"},
+			wantErr: "--task and --no-task cannot be used together",
+		},
+		{
+			name:    "upload rejects invalid --task abc",
+			args:    []string{"projects", "files", "upload", "2", "--file", txtFile, "--task", "abc"},
+			wantErr: "numeric task id",
+		},
+		{
+			name:    "create-artifact rejects invalid --task abc",
+			args:    []string{"projects", "files", "create-artifact", "2", "--file", htmlFile, "--title", "Mockup", "--task", "abc"},
+			wantErr: "numeric task id",
+		},
+		{
+			name:    "update rejects invalid --task abc",
+			args:    []string{"projects", "files", "update", "2", "78", "--task", "abc"},
+			wantErr: "numeric task id",
+		},
+		{
+			name:    "upload rejects --task +12",
+			args:    []string{"projects", "files", "upload", "2", "--file", txtFile, "--task", "+12"},
+			wantErr: "numeric task id",
+		},
+		{
+			name:    "upload rejects --task 0",
+			args:    []string{"projects", "files", "upload", "2", "--file", txtFile, "--task", "0"},
+			wantErr: "numeric task id",
+		},
+		{
+			name:    "upload rejects --task missing value",
+			args:    []string{"projects", "files", "upload", "2", "--file", txtFile, "--task"},
+			wantErr: "--task requires a value",
+		},
+		{
+			name:    "create-artifact rejects --task missing value",
+			args:    []string{"projects", "files", "create-artifact", "2", "--file", htmlFile, "--title", "Mockup", "--task"},
+			wantErr: "--task requires a value",
+		},
+		{
+			name:    "update rejects --task missing value",
+			args:    []string{"projects", "files", "update", "2", "78", "--task"},
+			wantErr: "--task requires a value",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := run(tc.args)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("run(%v) err = %v, want substring %q", tc.args, err, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestProjectsFilesHelpDocumentsFolderPlacement(t *testing.T) {
 	stdout := captureStdout(t, func() {
 		printHelp()
 	})
 	for _, want := range []string{
 		"[--folder-id FOLDER_ID|--folder FOLDER_ID|--root] [--recursive]",
-		"projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]",
-		"projects files create-artifact <project-id> (--file PATH|--stdin) --title TITLE [--description TEXT] [--folder FOLDER_ID|--root]",
+		"projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]",
+		"projects files create-artifact <project-id> (--file PATH|--stdin) --title TITLE [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]",
 		"sandboxed interactive HTML with persisted JSON state",
 		"projects files mkdir <project-id> --title TITLE [--folder FOLDER_ID|--root]",
 		"projects files mv <project-id> <file-id> (--folder FOLDER_ID|--root)",
 		"projects files update <project-id> <file-id> [--title TITLE] [--description TEXT]",
+		"[--folder FOLDER_ID|--root] [--task ID|--no-task]",
 		"projects files versions <project-id> <file-id>",
 		"projects files upload-version <project-id> <file-id> --file PATH",
 		"projects files download <project-id> <file-id> --output PATH [--version VERSION_ID]",
@@ -842,10 +1121,10 @@ func TestProjectsFilesHelpDocumentsFolderPlacement(t *testing.T) {
 		}
 	})
 	for _, want := range []string{
-		"missionbase-agent projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]",
-		"missionbase-agent projects files create-artifact <project-id> (--file PATH|--stdin) --title TITLE [--description TEXT] [--folder FOLDER_ID|--root]",
+		"missionbase-agent projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]",
+		"missionbase-agent projects files create-artifact <project-id> (--file PATH|--stdin) --title TITLE [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]",
 		"loadState()/saveState(data)",
-		"missionbase-agent projects files update <project-id> <file-id> [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]",
+		"missionbase-agent projects files update <project-id> <file-id> [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]",
 		"missionbase-agent projects files upload-version <project-id> <file-id> --file PATH",
 	} {
 		if !strings.Contains(stdout, want) {
@@ -858,8 +1137,17 @@ func TestProjectsFilesHelpDocumentsFolderPlacement(t *testing.T) {
 			t.Fatalf("run upload --help: %v", err)
 		}
 	})
-	if want := "missionbase-agent projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root]"; !strings.Contains(stdout, want) {
+	if want := "missionbase-agent projects files upload <project-id> --file PATH [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]"; !strings.Contains(stdout, want) {
 		t.Fatalf("upload help missing %q in:\n%s", want, stdout)
+	}
+
+	stdout = captureStdout(t, func() {
+		if err := run([]string{"projects", "files", "update", "--help"}); err != nil {
+			t.Fatalf("run update --help: %v", err)
+		}
+	})
+	if want := "missionbase-agent projects files update <project-id> <file-id> [--title TITLE] [--description TEXT] [--folder FOLDER_ID|--root] [--task ID|--no-task]"; !strings.Contains(stdout, want) {
+		t.Fatalf("update help missing %q in:\n%s", want, stdout)
 	}
 
 	stdout = captureStdout(t, func() {

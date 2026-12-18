@@ -116,6 +116,26 @@ func (p workPlace) forTask(taskID string) workPlace {
 	return p
 }
 
+// runnerTaskID returns the task ID digits when MISSIONBASE_RUNNER_RUN identifies
+// a task run ("task:<digits>"), or "" otherwise.
+func runnerTaskID() string {
+	run := strings.TrimSpace(os.Getenv(envRunnerRun))
+	digits, ok := strings.CutPrefix(run, "task:")
+	if !ok || digits == "" {
+		return ""
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return ""
+		}
+	}
+	id, err := strconv.ParseInt(digits, 10, 64)
+	if err != nil || id <= 0 {
+		return ""
+	}
+	return strconv.FormatInt(id, 10)
+}
+
 // runLabel shows a run reference in words: "session:12" is "session 12".
 func runLabel(run string) string {
 	return strings.TrimSpace(strings.Replace(strings.TrimSpace(run), ":", " ", 1))
