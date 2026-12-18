@@ -149,8 +149,13 @@ task's status.
 
 - `--file` is a JSON array: `[{"body": "...", "context": "...", "options": ["..."]}]`.
 - Each entry is exactly one question the owner can answer on its own, never a
-  list and never "see the description". Give short context and up to 4 options
-  that are complete answers.
+  list and never "see the description". Keep the card scannable:
+  - **`body`:** one short, direct question (ideally under ~15 words).
+  - **`context`:** optional and brief — at most one short sentence or link.
+    Never stuff parenthetical feature lists or multi-paragraph explanations into
+    `context`; put background details in your task message above.
+  - **`options`:** up to 4 crisp, complete answers (2–6 words when possible),
+    without parenthetical summaries.
 - **In a missionbase-runner session, wait in the session.** The owner's picks
   and thread replies arrive there as turns. Don't also run
   `task questions --wait`: reading the questions marks the replies delivered,
